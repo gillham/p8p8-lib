@@ -708,6 +708,17 @@ _read       ldy  #1
         }}
     }
 
+    &ubyte prg_bank_value = $033e      ; (nesmmc1) the overlay whose bank is in the window
+
+    asmsub prg_bank(ubyte overlay @A) clobbers(A) {
+        ; -- (nesmmc1 only) the bank of that overlay, 1 to 15, into the window at
+        ;    $8000-$bfff: for the main program to read what an overlay has as data.
+        ;    It stays chosen while the main program runs, also across calls into overlays.
+        %asm {{
+            jmp  p8_prg_bank
+        }}
+    }
+
     ; What update_inputs() leaves, to be tested with PAD_A and the others:
     ;   nes.update_inputs()                                 ; once a frame
     ;   if nes.player1_buttons & nes.PAD_LEFT != 0  ...     ; held down
@@ -1283,7 +1294,7 @@ _irq        rti
 
 NMI_POINTER = $fe           ; two bytes of the zero page that are the vertical blank's
 _font
-            .binary "oscii.bin"
+            .binary "../nes/oscii.bin"
             ; !notreached!
         }}
     }
