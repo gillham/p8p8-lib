@@ -680,20 +680,61 @@ _x          .byte  ?
     }
 
     asmsub pad(ubyte number @A) clobbers(X,Y) -> ubyte @A {
-        ; -- the buttons of controller 0 or 1 that are down now (PAD_A and the others)
+        ; -- the buttons of controller 0 or 1 that are down now (PAD_A and the others).
+        ;    A Famicom's controllers at its expansion port are read as well (the second
+        ;    bit of what the port gives), and the controller is read until two readings
+        ;    are the same: the sample channel, when it plays, can spoil one.
         %asm {{
             tax
-            ldy  #1
+-           jsr  _read
+            sta  P8ZP_SCRATCH_REG
+            jsr  _read
+            cmp  P8ZP_SCRATCH_REG
+            bne  -
+            rts
+_read       ldy  #1
             sty  $4016
             dey
             sty  $4016
             ldy  #8
 -           lda  $4016,x
-            lsr  a
+            and  #%00000011
+            cmp  #1                     ; (carry: one of the two bits)
             rol  P8ZP_SCRATCH_B1
             dey
             bne  -
             lda  P8ZP_SCRATCH_B1
+            rts
+        }}
+    }
+
+    ; What update_inputs() leaves, to be tested with PAD_A and the others:
+    ;   nes.update_inputs()                                 ; once a frame
+    ;   if nes.player1_buttons & nes.PAD_LEFT != 0  ...     ; held down
+    ;   if nes.player1_new_buttons & nes.PAD_A != 0  ...    ; pressed since the last call
+    &ubyte player1_buttons     = $033a
+    &ubyte player2_buttons     = $033b
+    &ubyte player1_new_buttons = $033c
+    &ubyte player2_new_buttons = $033d
+
+    asmsub update_inputs() clobbers(A,X,Y) {
+        ; -- reads both controllers into the four variables above
+        %asm {{
+            lda  #1
+            jsr  _one
+            lda  #0
+_one        pha
+            jsr  pad
+            tay
+            pla
+            tax
+            lda  player1_buttons,x
+            eor  #$ff
+            sta  player1_new_buttons,x
+            tya
+            sta  player1_buttons,x
+            and  player1_new_buttons,x
+            sta  player1_new_buttons,x
             rts
         }}
     }
