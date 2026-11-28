@@ -79,8 +79,10 @@ main {
 }
 ```
 
-`%option romable` is not required, but use it: the build then stops when
-the program writes to something that is in ROM (section 3, rule 1).
+`%option romable` is not required: every program for this machine is built
+that way, so the build stops when the program writes to something that is
+in ROM (section 3, rule 1).  Saying it does no harm, and a program that is
+also for other machines may want it.
 
 ### 2.2 Build and run
 
@@ -115,9 +117,9 @@ all there is.
 These are the mistakes that are easy to make.
 
 1. **An array or string with values is read-only.**  `ubyte[4] t = [1,2,3,4]`
-   and `str s = "abc"` are in ROM.  With `%option romable` a write to them
-   stops the build ("ROMable code: this writes into the program"); without
-   it the write just does nothing.  For a table that changes, declare it
+   and `str s = "abc"` are in ROM.  A write to them stops the build
+   ("ROMable code: this writes into the program").  A write through a
+   pointer is not seen by the build, and just does nothing.  For a table that changes, declare it
    without values (`ubyte[4] t`) and fill it in code.  A single variable
    with a start value (`ubyte lives = 3`) can be changed.
 2. **Never write to the PPU yourself while the picture is on.**  Everything
@@ -496,7 +498,7 @@ pixels).
 |--------------|--------------|
 | "ROMable code: this writes into the program" | Writing to an array or string that has values (rule 1), or `math.rnd()` (rule 5) |
 | "too many variables/data for BSS section" | More variables than RAM: fewer or smaller arrays, or `-target nesmmc1` |
-| A table that the program fills stays as it was | It has values in the source, so it is in ROM, and `%option romable` is missing |
+| A table that the program fills stays as it was | It has values in the source, so it is in ROM, and it is written through a pointer (rule 1) |
 | Tiles or text appear late, the game is slow | More queued per frame than a vertical blank takes (section 4.2) |
 | Garbage tiles from `queue_tiles` or `queue_text` | The data was changed before it was drawn, or it is in a bank that was no longer there (rule 3, section 7.2) |
 | The picture jumps or shows stripes of garbage | Something wrote to the PPU while the picture was on (rule 2) |
