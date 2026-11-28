@@ -62,7 +62,8 @@ main {
 
     sub start() {
         gametank.sdk_init()                 ; the GameTank logo and jingle (about 3 seconds)
-        gametank.init_graphics()            ; the blitter's settings for drawing
+        gametank.init_graphics()            ; the blitter's settings for drawing, as at the start
+                                            ;   (sdk_init made them too, and the logo used them)
         gametank.init_music()
         gametank.text_init()
         void gametank.text_load_font()
