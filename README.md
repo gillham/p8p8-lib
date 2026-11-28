@@ -99,7 +99,7 @@ nothing more is claimed for those.
 | `vic20`, `vic20plus3`, `vic20plus24`, `cx16os`, `mc64`, `sim6502` | builds; not run |
 | `atari` | the Atari 8-bit computers with 48 KB or more (the 800XL): the test programs without floats leave in atari800's 800XL the text screen that the reference compiler's build for the same target leaves, and the text screen's routines, the clock and the keys' routines are checked there; not tried on a real machine.  An `.xex` for `$2000` with its run address.  `diskio` goes through the OS's CIO calls, so it works with any DOS (files read and written, the directory, delete, rename; no position in a file), checked on atari800's H: device and from an Atari DOS 2.5 disk.  40 columns; no floats, no graphics yet |
 | `rp6502`, `w65c816sxb` | builds, for a program with `%launcher none` (these have no BASIC launcher); not run |
-| `nes` | the Nintendo Entertainment System, a cartridge without a mapper (32 KB of program, CHR RAM): **a beginning**, see p8p8's `docs/NES.md`.  Text through the PPU (`textio`), the controllers, the clock.  The program is ROM and the machine has 2 KB of RAM.  The test programs that do not write to data in the ROM print in nes_py what they print on the host |
+| `nes` | the Nintendo Entertainment System, a cartridge without a mapper (32 KB of program, CHR RAM): **a beginning**, see p8p8's `docs/NES.md`.  Text through the PPU (`textio`: 28 by 26 characters inside the area that a television shows, the OSCII font), a draw queue for the background's tiles, the colours and the tiles' pictures (`nes.queue_tile` and the others, written in the vertical blank), the sprites, three routines for sound, the controllers, the clock.  The program is ROM and the machine has 2 KB of RAM.  The test programs that do not write to data in the ROM print in nes_py what they print on the host |
 | `c64os` | **broken, being worked on**: does not build with either compiler, because its modules are older than the standard library they sit on |
 | upstream's `amiga500`, `amiga1200`, `qemu68k` | 68000 machines, built by p8p8's 68000 code generator: the test programs print in vamos (the Amigas) and in QEMU what the reference compiler's builds print there.  On `amiga500` floats are p8p8's routines without an FPU, where upstream's need a 68020 with one: the programs with floats print in vamos what they print on the host, to six digits |
 | `macplus` | the Macintosh Plus and later 68000 Macintoshes (System 4.1 or later): an application.  The block `macos` of `syslib` has the window that the text goes to (80 by 25 in Monaco 9, kept in memory too so that the window can be drawn again), the events (keys, moving the window, the menu bar with the desk accessories and Quit), the File Manager's calls, and the end: the window stays until a key or a click unless `macos.quit_at_end` is set.  A file `p8p8.out` beside the application gets a copy of the text.  16 KB of stack.  a5 is the system's: assembly must leave it alone, and the frame pointer is a6.  `diskio` is on the File Manager (data forks; names as the Macintosh has them, `:Folder:name`, with `..` for the folder above in `chdir`; error codes are the system's without their sign, 43 for a file that is not there).  No `coroutines` yet.  For programs that are written for other machines too: `math.rndseed_rom`, `rnd_rom`, `rndw_rom`, `randrange_rom` and `randrangew_rom` are the plain routines, and `txt.setclr`, `txt.getclr` and `txt.setcc` are there without colours, as on the PET.  The test programs print on a Macintosh Plus in MAME what they print on the host |
@@ -122,8 +122,11 @@ nothing more is claimed for those.
   `vic20...` and the others that Prog8 does not have: custom targets, which
   start from the standard library's modules for a similar machine.
 - `targets/nes`: p8p8's own, for the Nintendo Entertainment System.  Its font
-  (`font8x8.bin`) is made from the GameTank target's 5 by 6 font by
-  `tools/nesfont.py`.
+  (`oscii.bin`) is OSCII, the font of the editor
+  [p8vi](https://github.com/retrodores/p8vi): the C64's lowercase character
+  set with the ASCII characters that PETSCII lacks, as C64 OS has them (no
+  licence restrictions, by its author's word).  `tools/nesfont.py` puts it
+  into the order of the ISO character codes.
 - `targets/c64`, `c128`, `cx16`, `pet32`: `target.properties` written for p8p8
   from the Prog8 compiler's sources (it has these machines built in).
 - Changed copies of upstream files.  Each replaces the whole file, so when
