@@ -39,6 +39,7 @@ targets/                   one directory for each machine or target
     dosexe/                                MS-DOS, an .EXE program: the dos target with code and data in segments of their own
     i8086/                                 the library of the 8086 machines (not a target)
 triples/                   platforms of the llvm32 target: one properties file each
+docs/                      how to write a game with a machine's library: gametank_sdk.md, nes_sdk.md
 VERSION                    which upstream commit prog8lib/ is
 LICENSE
 ```
@@ -46,6 +47,16 @@ LICENSE
 Nothing in `prog8lib/` is ever edited.  A new Prog8 release replaces that
 directory and nothing else; everything that is not upstream's is in
 `common/` and `targets/`, where it can be seen and compared.
+
+## Guides
+
+`docs/` has a reference for each of the two game consoles, written to be
+read by a person or handed to a coding agent: the machine in one page, a
+skeleton program, the rules that are easy to break, every routine of the
+library, and what to look for when something goes wrong.
+
+- [docs/gametank_sdk.md](docs/gametank_sdk.md): the GameTank
+- [docs/nes_sdk.md](docs/nes_sdk.md): the NES (`nes` and `nesmmc1`)
 
 ## How a module is found
 
