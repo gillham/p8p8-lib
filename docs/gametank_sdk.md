@@ -39,10 +39,10 @@ black whatever its hue.
 
 ### 2.1 Skeleton
 
-Every GameTank program starts like this.  `%memtop $fd00` is required.
-The program runs from ROM, and is built as with `%option romable` whether
-it says so or not (the target file does, since p8c 0.7.1); the line does
-no harm.
+Every GameTank program starts like this.  The program runs from ROM and
+ends below `$fd00`, where the startup code is: the target file says both
+since p8c 0.7.1, so `%memtop $fd00` and `%option romable` are not needed
+any more.  The two lines do no harm, and an older p8c needs them.
 
 ```prog8
 ; file: skeleton.p8
