@@ -5,8 +5,8 @@ program, the routines, and examples that were built and run.  The compiler's
 `docs/SNES.md` has what is underneath (the startup, the memory layout, how
 the tests run programs in MAME).
 
-**The target is a beginning**: names and arguments may still change.  There
-is no sound, and a program has 32 KB.
+**The target is a beginning**: names and arguments may still change.  A
+program has 32 KB.
 
 ## 1. The machine in one page
 
@@ -20,6 +20,7 @@ is no sound, and a program has 32 KB.
 | Layers | 1 and 2: 16 colours a tile, 1024 tiles between them.  3: the text |
 | Sprites | 128, of 8 by 8 or 16 by 16 pixels, 16 colours, 512 tiles |
 | Colours | 256 of 32768: 128 for the layers (8 palettes of 16), 128 for the sprites |
+| Sound | eight voices: four waves and noise |
 | Controllers | two, twelve buttons each |
 | Frame | 60 a second; the picture chip can be written in the vertical blank |
 
@@ -64,7 +65,7 @@ p8c -target snes game.p8         # writes game.sfc
 
 `p8c -target snes -meminfo game.p8` prints what the program and its
 variables take.  What does not fit in the 7424 bytes of variables goes to
-far memory (section 6).
+far memory (section 7).
 
 ## 3. Rules
 
@@ -250,7 +251,31 @@ The buttons are bits of a word: `PAD_B`, `PAD_Y`, `PAD_SELECT`,
 are the second controller's.  `snes.pad(0)` and `snes.pad(1)` read one
 without the bookkeeping.
 
-## 6. Far memory
+## 6. Sound
+
+```prog8
+    snes.tone(0, 901, 100)              ; voice 0: 440 Hz, volume 100 of 127
+    snes.wave(1, snes.WAVE_TRIANGLE)
+    snes.tone(1, 1802, 60)              ; voice 1: 880 Hz, as a triangle
+    snes.noise(2, 28, 90)               ; voice 2: noise
+    snes.tone(0, 0, 0)                  ; voice 0 is silent
+    snes.sound_off()                    ; all are
+```
+
+| Routine | What |
+|---|---|
+| `snes.tone(voice, pitch, volume)` | voice 0 to 7 plays its wave; pitch = Hz times 2.048 (up to 16383), volume 0 to 127 |
+| `snes.wave(voice, n)` | `WAVE_SQUARE` (at the start), `WAVE_PULSE`, `WAVE_TRIANGLE`, `WAVE_SAW` |
+| `snes.noise(voice, rate, volume)` | noise; the rate (0 to 31, low to high) is one for all voices |
+| `snes.sound_off()` | silence |
+| `snes.dsp(register, value)` | a register of the sound chip, for what the library has no routine for |
+
+A voice plays until its volume is set to 0; a note's length and its fading
+are the program's: change the volume from the frame loop.  The eight
+voices are added up, so eight at volume 127 are too loud: 40 to 60 each is
+a good level for music.  There is no music player yet.
+
+## 7. Far memory
 
 ```prog8
 %import farmem
@@ -269,14 +294,14 @@ without the bookkeeping.
 far memory is slower than to a variable: keep what the inner loops use in
 the 7424 bytes.
 
-## 7. Time
+## 8. Time
 
 `sys.waitvsync()` waits for the next vertical blank, `sys.wait(n)` for
 `n`.  `cbm.RDTIM16()` is the count of blanks since the start.
 `sys.entropy()` gives a number to seed `math.rndseed` with: call it after
 the player has pressed something.
 
-## 8. When something goes wrong
+## 9. When something goes wrong
 
 | What | Why |
 |---|---|

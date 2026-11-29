@@ -524,6 +524,269 @@ _done       rts
         }}
     }
 
+    ; ---- sound ----
+    ; The sound chip is a processor of its own with eight voices.  The library sends it
+    ; a small driver and four waves when the program starts (apu.bin, made by the
+    ; library's tools/snesapu.py), and starts all eight voices, silent.  A voice plays
+    ; its wave at a pitch and a volume until they are changed.
+    const ubyte WAVE_SQUARE   = 0
+    const ubyte WAVE_PULSE    = 1       ; high for a quarter
+    const ubyte WAVE_TRIANGLE = 2
+    const ubyte WAVE_SAW      = 3
+    &ubyte sound_ready = $021e          ; not 0: the driver runs
+    &ubyte apu_count = $021f            ; what was last written to the driver's port
+    &ubyte noise_voices = $0228         ; the voices that play noise, a bit each
+    const uword APU_LOAD = $0200        ; (in the sound processor's memory)
+    const uword APU_START = $0240
+    const ubyte APU_READY = $5a
+    const ubyte APU_SIZE = 93
+
+    asmsub dsp(ubyte register @X, ubyte value @A) clobbers(A) {
+        ; -- writes a register of the sound chip (its DSP), through the driver.  Not
+        ;    from a routine of the vertical blank while the program does the same.
+        %asm {{
+            pha
+            lda  snes.sound_ready
+            beq  +
+            stx  $2141
+            pla
+            sta  $2142
+            inc  snes.apu_count
+            lda  snes.apu_count
+            sta  $2140
+-           cmp  $2140
+            bne  -
+            rts
++           pla
+            rts
+        }}
+    }
+
+    asmsub tone(ubyte voice @X, uword pitch @R0, ubyte volume @A) clobbers(A,X,Y) {
+        ; -- a voice (0 to 7) plays its wave: pitch is 2.048 times the frequency in Hz
+        ;    (1 to 16383: 0.5 Hz to 8 kHz), volume 0 to 127.  Volume 0 is silence.
+        %asm {{
+            tay
+            txa
+            and  #7
+            tax
+            lda  snes.noise_voices
+            and  _bits,x
+            beq  +
+            eor  snes.noise_voices      ; the voice played noise: not any more
+            sta  snes.noise_voices
+            phx
+            ldx  #$3d
+            jsr  snes.dsp
+            plx
++           txa
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            tax
+            tya
+            jsr  snes.dsp               ; the volume, left
+            inx
+            tya
+            jsr  snes.dsp               ; and right
+            inx
+            lda  cx16.r0
+            jsr  snes.dsp
+            inx
+            lda  cx16.r0+1
+            and  #$3f
+            jmp  snes.dsp
+_bits       .byte  1, 2, 4, 8, 16, 32, 64, 128
+            ; !notreached!
+        }}
+    }
+
+    asmsub noise(ubyte voice @X, ubyte rate @Y, ubyte volume @A) clobbers(A,X,Y) {
+        ; -- a voice plays noise at the volume.  The rate (0 to 31, from a rumble to a
+        ;    hiss) is one for all voices that play noise.
+        %asm {{
+            pha
+            txa
+            and  #7
+            sta  _voice
+            tya
+            and  #$1f
+            ora  #$20
+            ldx  #$6c
+            jsr  snes.dsp               ; the noise's clock (and: no echo memory)
+            ldx  _voice
+            lda  snes.noise_voices
+            ora  tone._bits,x
+            sta  snes.noise_voices
+            ldx  #$3d
+            jsr  snes.dsp
+            lda  _voice
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            tax
+            pla
+            pha
+            jsr  snes.dsp
+            inx
+            pla
+            jmp  snes.dsp
+            .section BSS
+_voice      .byte  ?
+            .send BSS
+            ; !notreached!
+        }}
+    }
+
+    asmsub wave(ubyte voice @X, ubyte number @A) clobbers(A,X,Y) {
+        ; -- the wave that a voice plays from now on (WAVE_SQUARE at the start)
+        %asm {{
+            and  #3
+            tay
+            txa
+            and  #7
+            pha
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            ora  #4
+            tax
+            tya
+            jsr  snes.dsp
+            plx
+            lda  tone._bits,x
+            ldx  #$4c
+            jmp  snes.dsp               ; the voice starts again, with the new wave
+        }}
+    }
+
+    asmsub sound_off() clobbers(A,X,Y) {
+        ; -- all voices are silent
+        %asm {{
+            ldy  #7
+-           tya
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            tax
+            lda  #0
+            jsr  snes.dsp
+            inx
+            lda  #0
+            jsr  snes.dsp
+            dey
+            bpl  -
+            rts
+        }}
+    }
+
+    asmsub sound_start() clobbers(A,X,Y) {
+        ; -- (the library calls this when the program starts) sends the driver and the
+        ;    waves to the sound processor and starts the voices, silent
+        %asm {{
+            stz  snes.sound_ready
+            ldx  #0
+            ldy  #0
+-           lda  $2140              ; the sound processor's own ROM says $aa, $bb when it waits
+            cmp  #$aa
+            bne  +
+            lda  $2141
+            cmp  #$bb
+            beq  _send
++           inx
+            bne  -
+            iny
+            bne  -
+            rts                     ; (it does not answer: no sound)
+_send       lda  #<snes.APU_LOAD
+            sta  $2142
+            lda  #>snes.APU_LOAD
+            sta  $2143
+            lda  #1
+            sta  $2141
+            lda  #$cc
+            sta  $2140
+-           cmp  $2140
+            bne  -
+            ldx  #0
+_byte       lda  _apu,x
+            sta  $2141
+            txa
+            sta  $2140
+-           cmp  $2140
+            bne  -
+            inx
+            cpx  #snes.APU_SIZE
+            bne  _byte
+            lda  #<snes.APU_START
+            sta  $2142
+            lda  #>snes.APU_START
+            sta  $2143
+            stz  $2141              ; 0: not another block, run from there
+            inx                     ; (two more than the last count, as the ROM asks)
+            txa
+            sta  $2140
+            sta  snes.apu_count
+-           lda  $2141
+            cmp  #snes.APU_READY
+            bne  -
+            inc  snes.sound_ready
+            stz  snes.noise_voices
+            ; the DSP: no echo, full volume, the directory, every voice with the square
+            ; wave at full gain and volume 0, and all of them started
+            ldy  #0
+-           ldx  _setup,y
+            lda  _setup+1,y
+            jsr  snes.dsp
+            iny
+            iny
+            cpy  #_setup_end-_setup
+            bne  -
+            ldy  #7
+-           tya
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            tax
+            lda  #0
+            jsr  snes.dsp           ; volume left
+            inx
+            lda  #0
+            jsr  snes.dsp           ; volume right
+            inx
+            inx
+            inx
+            lda  #snes.WAVE_SQUARE
+            jsr  snes.dsp
+            inx
+            lda  #0
+            jsr  snes.dsp           ; no envelope: the gain register counts
+            inx
+            inx
+            lda  #$7f
+            jsr  snes.dsp
+            dey
+            bpl  -
+            ldx  #$4c
+            lda  #$ff
+            jmp  snes.dsp           ; key on
+_setup      .byte  $6c, $20         ; not muted, the echo does not write to memory
+            .byte  $0c, $7f, $1c, $7f       ; the main volume
+            .byte  $2c, 0, $3c, 0           ; the echo's volume
+            .byte  $4d, 0, $3d, 0, $2d, 0   ; no echo, no noise, no pitch modulation
+            .byte  $5c, 0                   ; no voice is switched off
+            .byte  $5d, >snes.APU_LOAD      ; the samples' directory
+_setup_end
+_apu        .binary "apu.bin"
+            ; !notreached!
+        }}
+    }
+
     ; ---- sprites ----
     ; 128 sprites.  A sprite is a tile of the sprites' own (0 to 511) at a place, small
     ; (8 by 8 pixels) or large (16 by 16: four tiles, the one named and its neighbours
@@ -1109,6 +1372,7 @@ _tile       ldy  #0
             ; an empty text screen, no sprites
             jsr  txt.clear
             jsr  snes.hide_sprites
+            jsr  snes.sound_start
             lda  #>snes.VRAM_SPRITES >> 5
             sta  $2101              ; the sprites' tiles; sprites of 8 by 8 and of 16 by 16
             lda  #>snes.VRAM_MAP1
