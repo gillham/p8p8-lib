@@ -410,6 +410,41 @@ _entry      stx  snes.q_cost
     &ubyte copy_allow = $022a           ; (the vertical blank's own)
     &ubyte copy_turn  = $022b
     &ubyte copy_tries = $022c
+    &ubyte map_held   = $022d           ; bit 0, bit 1: layer 1's, 2's copy is not sent for now
+
+    asmsub map_hold(ubyte layer @A) {
+        ; -- the layer's copy (1 or 2) stays in RAM from now on, whatever is written
+        ;    into it, until snes.map_changed() of that layer: for a picture that takes
+        ;    more than a frame to make and is to appear as a whole.
+        %asm {{
+            and  #3
+            tsb  snes.map_held
+            rts
+        }}
+    }
+
+    asmsub map_changed(ubyte layer @A) {
+        ; -- the layer's copy (1 or 2) is to be sent in a coming vertical blank, and is
+        ;    no longer held back.  Also for a program that wrote into snes.MAP1_COPY or
+        ;    snes.MAP2_COPY itself.  The layer's bit of snes.map_dirty is 0 again once
+        ;    the copy has been sent.
+        %asm {{
+            and  #3
+            tsb  snes.map_dirty
+            trb  snes.map_held
+            rts
+        }}
+    }
+
+    asmsub font() -> uword @AY {
+        ; -- where the library's font is in the main program: 128 characters (OSCII
+        ;    codes 0 to 127) of eight bytes, a byte a row, the leftmost dot bit 7
+        %asm {{
+            lda  #<p8_sys_startup.init_system._font
+            ldy  #>p8_sys_startup.init_system._font
+            rts
+        }}
+    }
 
     asmsub cell(ubyte layer @A, ubyte column @X, ubyte row @Y, uword tile @R0) clobbers(A,X,Y) {
         ; -- a cell of layer 1 or 2 (columns and rows 0 to 31) in the layer's copy
@@ -1510,7 +1545,20 @@ _tile       ldy  #0
             cpx  #16
             bne  --
             ; an empty text screen, no sprites
-            jsr  txt.clear
+            rep  #$30
+            .al
+            .xl
+            lda  #$2020             ; (a space, in front of the other layers: what txt.clear writes)
+            ldx  #2046
+-           sta  snes.TEXT_SHADOW,x
+            dex
+            dex
+            bpl  -
+            sep  #$30
+            .as
+            .xs
+            lda  #1
+            sta  snes.text_dirty
             lda  #1
             ldx  #0
             ldy  #0
@@ -1520,6 +1568,7 @@ _tile       ldy  #0
             lda  #2
             jsr  snes.map_clear
             stz  snes.map_dirty
+            stz  snes.map_held
             jsr  snes.hide_sprites
             jsr  snes.sound_start
             lda  #>snes.VRAM_SPRITES >> 5
@@ -1764,7 +1813,9 @@ _queued
 _copies     cpx  #1
             beq  _ctext
             bcs  _cmap2
-            lda  snes.map_dirty
+            lda  snes.map_held
+            eor  #$ff
+            and  snes.map_dirty
             and  #1
             beq  _cnext
             lda  #1
@@ -1773,7 +1824,9 @@ _copies     cpx  #1
             sta  $2117
             lda  #>snes.MAP1_COPY
             bra  _csend
-_cmap2      lda  snes.map_dirty
+_cmap2      lda  snes.map_held
+            eor  #$ff
+            and  snes.map_dirty
             and  #2
             beq  _cnext
             lda  #2

@@ -534,6 +534,16 @@ _now        .byte  ?
         }}
     }
 
+    asmsub font() -> uword @AY {
+        ; -- where the library's font is in the program: 128 characters (OSCII codes
+        ;    0 to 127) of eight bytes, a byte a row, the leftmost dot bit 7
+        %asm {{
+            lda  #<p8_sys_startup.init_system._font
+            ldy  #>p8_sys_startup.init_system._font
+            rts
+        }}
+    }
+
     asmsub screen_on() {
         %asm {{
             dec  queue_busy

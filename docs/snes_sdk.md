@@ -83,6 +83,10 @@ far memory (section 7).
 - **Data of a queue entry is read later**, in the blank.  Do not change it
   before `snes.await_draw_queue()` has returned, and do not queue a local
   variable of a subroutine that returns before.
+- **A byte array has 256 entries at most**, a `@nosplit` word array 128:
+  that is the language's.  A longer table is labelled data in an `%asm`
+  block (or `%asmbinary`), read through a `uword` pointer:
+  `uword p = &main.song`, then `p[i]` with `i` a `uword`.
 - No floats, no keyboard, no files.
 
 ## 4. Drawing
@@ -158,6 +162,8 @@ it: stay inside 32 by 32.
 | `snes.cell(layer, column, row, word)` | a cell of layer 1 or 2, in the layer's copy in RAM |
 | `snes.cell_get(layer, column, row)` | what is there |
 | `snes.map_clear(layer, word)` | all 32 by 32 cells |
+| `snes.map_hold(layer)` | the layer's copy is not sent from now on |
+| `snes.map_changed(layer)` | send the layer's copy, and no longer hold it |
 
 The library keeps a copy of each of the two maps in RAM and sends a copy
 that changed to the chip in the vertical blank, all of it at once.  So a
@@ -167,6 +173,26 @@ whose objects are erased and drawn in every frame.  Use this or the draw
 queue for a layer, not both (the copy overwrites the whole map).  When
 both layers and the text change in the same frame, one of the three waits
 for the next blank.
+
+A picture that takes more than a frame to make would show half made.
+`snes.map_hold(1)` keeps layer 1's copy in RAM whatever is written into
+it; `snes.map_changed(1)` sends it and ends the hold.  The layer's bit of
+`snes.map_dirty` (1 for layer 1, 2 for layer 2) is 0 again when it has
+been sent, so a program that starts on the next picture at once waits for
+that and holds again:
+
+```prog8
+    snes.map_hold(1)
+    draw_everything()
+    snes.map_changed(1)
+    while snes.map_dirty & 1 != 0
+        sys.waitvsync()
+```
+
+The copies are plain memory at `snes.MAP1_COPY` and `snes.MAP2_COPY` (32
+rows of 32 words, far addresses).  A program may write there itself, with
+a routine of its own or `farmem`; `snes.map_changed(layer)` is then what
+tells the library.
 
 ### 4.5 Much at once
 
@@ -236,6 +262,9 @@ red, green, blue, yellow, cyan, magenta, grey), `txt.rvs_on()` and
 `txt.rvs_off()`, `txt.clear()`, `txt.setchr`, `txt.getchr`, `txt.setclr`,
 `txt.getclr`.  Text is in front of everything and can be printed at any
 time; it scrolls at the last row.  The font is OSCII: ASCII codes.
+`snes.font()` is the address of its 128 characters in the main program,
+eight bytes each, a byte a row: for a program that makes tiles of its own
+from the letters.
 
 ### 4.10 Sending something yourself in the blank
 

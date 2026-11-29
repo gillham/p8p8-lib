@@ -342,6 +342,8 @@ Prog8's usual `txt` routines work: `txt.print`, `print_ub`, `print_uw`,
   is tile column 2, row 2.
 - `txt.setchr(column, row, character)` puts one character without moving
   the cursor.  `txt.rvs_on()` and `txt.rvs_off()` switch reversed text.
+- `nes.font()` is the address of the font in the program: 128 characters
+  of eight bytes, a byte a row.
 - The font is OSCII: ASCII with small letters, at tiles 0-127 of table 0;
   tiles 128-255 are the same reversed.  A game's own background tiles can
   replace any of them (`queue_patterns(tile, 0, ...)`); the reversed half
