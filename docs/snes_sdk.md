@@ -5,15 +5,14 @@ program, the routines, and examples that were built and run.  The compiler's
 `docs/SNES.md` has what is underneath (the startup, the memory layout, how
 the tests run programs in MAME).
 
-**The target is a beginning**: names and arguments may still change.  A
-program has 32 KB.
+**The target is a beginning**: names and arguments may still change.
 
 ## 1. The machine in one page
 
 | | |
 |---|---|
 | CPU | 65816, in native mode; p8c writes 6502 code with 16-bit arithmetic for words |
-| Program | 32 KB of ROM (`$8000-$ffff`) |
+| Program | 32 KB of ROM (`$8000-$ffff`), and seven more banks of 32 KB for code (section 9) |
 | Variables | 7424 bytes (`$0300-$1fff`), and the zero page |
 | Far memory | 120 KB of RAM more, `$7e2d00-$7ffffd`, by addresses of 24 bits |
 | Picture | 256 by 224 pixels; tiles of 8 by 8 |
@@ -301,10 +300,52 @@ the 7424 bytes.
 `sys.entropy()` gives a number to seed `math.rndseed` with: call it after
 the player has pressed something.
 
-## 9. When something goes wrong
+## 9. A program of more than 32 KB
+
+```prog8
+main {
+    sub start() {
+        title.show()            ; a call like any other
+        game.run()
+    }
+}
+
+title {
+    %overlay 1                  ; this block's code is in bank 1 of the cartridge
+    sub show() { ... }
+}
+
+game {
+    %overlay 2
+    sub run() { ... }
+}
+```
+
+`%overlay 1` to `%overlay 7` put a block's code into another bank of the
+cartridge, 32 KB each; the file is 256 KB then.  Nothing else changes in
+the source: calls into a bank, between banks and back, also through
+pointers, are written by the compiler.  `p8c -target snes -meminfo` shows
+what each bank holds.
+
+- **Only code moves.**  The block's variables, strings and arrays are
+  where all the others are, so any code can use them and hand their
+  addresses on.  The main bank still has to hold the main program, the
+  library and all strings and arrays with values.
+- **A call into another bank costs** about 35 cycles more than a plain
+  call and 12 bytes where it is written; within a bank a call is a plain
+  one.  Keep what calls each other in a loop in the same bank.
+- **Assembly in such a block** must not read a table that it defines
+  itself; put the table into a block of the main program.
+- The routine for `snes.on_vblank` stays in the main program.
+
+The compiler's `docs/OVERLAYS.md` has the rest (`%overlay` in a single
+subroutine, lists of what goes where, `-overlayinfo`).
+
+## 10. When something goes wrong
 
 | What | Why |
 |---|---|
+| "Program too long" | the main bank is full: move blocks of code into overlays (section 9) |
 | "ROMable code: this writes into the program" | the program changes an array, string or struct that has values: section 3 |
 | a row of a map shows the wrong tiles | the array is not `@nosplit` |
 | tiles appear a frame or more late | the queue was full and waited; see `snes.QUEUE_BYTES` |

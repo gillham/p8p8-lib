@@ -5,12 +5,16 @@
 ; The ROM is the 32 KB from $8000 to $ffff of bank 0 (a "LoROM" cartridge): its header
 ; is at $ffc0 and the vectors follow it.
 
+        .weak
+p8_snes_rom_size = $05          ; (overlay_far.asm says 256 KB in a program with overlays)
+        .endweak
+
 *       = $ffb0
         .fill 16, 0             ; (maker and game code: not used by a header of this kind)
         .text "P8P8 PROGRAM         "   ; the title: 21 characters
         .byte $20               ; LoROM, the slow ROM timing
         .byte $00               ; a ROM and nothing else
-        .byte $05               ; 32 KB
+        .byte p8_snes_rom_size  ; 32 KB, or 256 KB with overlays
         .byte $00               ; no RAM in the cartridge
         .byte $01               ; North America (a 60 Hz machine)
         .byte $00, $00          ; developer, version
@@ -18,10 +22,14 @@
         ; the vectors of native mode: cop, brk, abort, nmi, -, irq
         .word 0, 0, p8_snes_rti, p8_snes_rti, p8_snes_rti, p8_sys_startup.init_system._nmi, 0, p8_snes_rti
         ; the vectors of emulation mode: cop, -, abort, nmi, reset, irq
-        .word 0, 0, p8_snes_rti, 0, p8_snes_rti, p8_snes_nmi_emulation, prog8_program_start, p8_snes_rti
+        .word 0, 0, p8_snes_rti, 0, p8_snes_rti, p8_snes_nmi_emulation, p8_snes_reset, p8_snes_rti
 
 *       = prog8_program_start
-; the machine's reset comes here ($8000), in emulation mode
+; The first byte of every bank is an rtl: a call that came from another bank returns
+; through it (far_macros.asm).  The reset's vector points behind it.
+        rtl
+; the machine's reset comes here, in emulation mode
+p8_snes_reset
         sei
         clc
         xce                     ; native mode, for good
