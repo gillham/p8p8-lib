@@ -669,13 +669,6 @@ _done       rts
         }}
     }
 
-    ; ---- the cartridge's RAM ----
-    ; 2 KB that are kept when the machine is switched off, for high scores and saved
-    ; games: the first 256 bytes as an array, all of it by far addresses from SAVE_RAM.
-    ; Nothing clears it, not the first start either: a program checks what it finds.
-    const long SAVE_RAM = $700000
-    &ubyte[256] save = $700000
-
     ; ---- a routine of the program's in the vertical blank ----
     const uword VBLANK_HOOK = $021c     ; its address (the high byte 0: none)
 

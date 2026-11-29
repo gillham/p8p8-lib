@@ -7,15 +7,19 @@
 
         .weak
 p8_snes_rom_size = $05          ; (overlay_far.asm says 256 KB in a program with overlays)
+snessave .block                 ; (the module snessave, where it is imported, is this block
+p8_snes_cart_type = $00         ;  instead: a ROM with 2 KB of RAM that a battery keeps)
+p8_snes_ram_size = $00
+        .bend
         .endweak
 
 *       = $ffb0
         .fill 16, 0             ; (maker and game code: not used by a header of this kind)
         .text "P8P8 PROGRAM         "   ; the title: 21 characters
         .byte $30               ; LoROM, the fast ROM timing
-        .byte $02               ; a ROM, and RAM that a battery keeps
+        .byte snessave.p8_snes_cart_type ; a ROM, with RAM that a battery keeps where snessave is imported
         .byte p8_snes_rom_size  ; 32 KB, or 256 KB with overlays
-        .byte $01               ; 2 KB of it (snes.save)
+        .byte snessave.p8_snes_ram_size  ; none, or 2 KB
         .byte $01               ; North America (a 60 Hz machine)
         .byte $00, $00          ; developer, version
         .word $ffff, $0000      ; the checksum's complement and the checksum: p8c fills them in

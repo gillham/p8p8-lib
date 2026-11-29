@@ -349,17 +349,22 @@ the 7424 bytes.
 ## 8. Saved games
 
 ```prog8
-    snes.save[0] = 'R'                  ; a mark
-    snes.save[1] = level
+%import snessave
     ...
-    if snes.save[0] == 'R' ...          ; something was saved before
+    snessave.ram[0] = 'R'               ; a mark
+    snessave.ram[1] = level
+    ...
+    if snessave.ram[0] == 'R' ...       ; something was saved before
 ```
 
-`snes.save` is an array of 256 bytes in the cartridge's RAM, which keeps
-what is written when the machine is switched off.  It is not cleared at
-the first start either: keep a mark and a checksum with what is saved, and
-take anything else for "nothing saved".  The RAM is 2 KB; the rest is
-reached from `snes.SAVE_RAM` (`@(snes.SAVE_RAM + 300)`).
+A program that imports `snessave` is a cartridge with RAM that a battery
+keeps; without the import it is a ROM and nothing else (and an emulator
+writes no save file for it).  `snessave.ram` is an array of 256 bytes in
+that RAM, which keeps what is written when the machine is switched off.
+It is not cleared at the first start either: keep a mark and a checksum
+with what is saved, and take anything else for "nothing saved".  The RAM
+is 2 KB (`snessave.SIZE`); the rest is reached from `snessave.ADDRESS`
+(`@(snessave.ADDRESS + 300)`).
 
 ## 9. Time
 
