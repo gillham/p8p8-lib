@@ -397,6 +397,139 @@ _entry      stx  snes.q_cost
         }}
     }
 
+    ; ---- a layer's map kept in RAM ----
+    ; For a game that changes many cells in a frame: snes.cell() writes into a copy of
+    ; layer 1's or layer 2's map in RAM, at any time, and the vertical blank sends a
+    ; copy that has changed to the chip as a whole (2 KB; two such copies in a blank,
+    ; the text screen being one of them, so a layer may be a frame behind when all
+    ; three change in every frame).  A layer is either written this way or through
+    ; the draw queue, not both: the copy overwrites the whole map.
+    const long MAP1_COPY = $7e3000      ; 32 rows of 32 words
+    const long MAP2_COPY = $7e3800
+    &ubyte map_dirty  = $0229           ; bit 0, bit 1: the copy of layer 1, 2 is to be sent
+    &ubyte copy_allow = $022a           ; (the vertical blank's own)
+    &ubyte copy_turn  = $022b
+    &ubyte copy_tries = $022c
+
+    asmsub cell(ubyte layer @A, ubyte column @X, ubyte row @Y, uword tile @R0) clobbers(A,X,Y) {
+        ; -- a cell of layer 1 or 2 (columns and rows 0 to 31) in the layer's copy
+        %asm {{
+            jsr  _offset
+            .al
+            .xl
+            lda  cx16.r0
+            bcs  +
+            sta  snes.MAP1_COPY,x
+            sep  #$30
+            .as
+            .xs
+            lda  #1
+            tsb  snes.map_dirty
+            rts
+            .al
+            .xl
++           sta  snes.MAP2_COPY,x
+            sep  #$30
+            .as
+            .xs
+            lda  #2
+            tsb  snes.map_dirty
+            rts
+
+            ; X = where the cell is in a copy; the carry says "layer 2"; A and X are 16
+            ; bits wide when this returns
+_offset     sta  _layer
+            stx  _column
+            stz  _column+1
+            rep  #$30
+            .al
+            .xl
+            tya
+            and  #$001f
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            sta  _row
+            lda  _column
+            and  #$001f
+            adc  _row
+            asl  a
+            tax
+            sep  #$20
+            .as
+            lda  _layer
+            cmp  #2
+            rep  #$20
+            .al
+            rts
+            .as
+            .xs
+            .section BSS
+_layer      .byte  ?
+_column     .word  ?
+_row        .word  ?
+            .send BSS
+            ; !notreached!
+        }}
+    }
+
+    asmsub cell_get(ubyte layer @A, ubyte column @X, ubyte row @Y) clobbers(X) -> uword @AY {
+        ; -- what a cell of the layer's copy holds
+        %asm {{
+            jsr  cell._offset
+            .al
+            .xl
+            bcs  +
+            lda  snes.MAP1_COPY,x
+            bra  ++
++           lda  snes.MAP2_COPY,x
++           sep  #$30
+            .as
+            .xs
+            xba
+            tay
+            xba
+            rts
+        }}
+    }
+
+    asmsub map_clear(ubyte layer @A, uword tile @R0) clobbers(A,X,Y) {
+        ; -- every cell of the layer's copy
+        %asm {{
+            cmp  #2
+            rep  #$30
+            .al
+            .xl
+            lda  cx16.r0
+            ldx  #2046
+            bcs  _two
+-           sta  snes.MAP1_COPY,x
+            dex
+            dex
+            bpl  -
+            sep  #$30
+            .as
+            .xs
+            lda  #1
+            tsb  snes.map_dirty
+            rts
+            .al
+            .xl
+_two        sta  snes.MAP2_COPY,x
+            dex
+            dex
+            bpl  _two
+            sep  #$30
+            .as
+            .xs
+            lda  #2
+            tsb  snes.map_dirty
+            rts
+        }}
+    }
+
     ; ---- the chip's memory at once: while nothing is shown (snes.screen_off) ----
 
     asmsub vram_copy(uword address @R0, uword data @R1, uword count @R2) clobbers(A) {
@@ -1371,6 +1504,15 @@ _tile       ldy  #0
             bne  --
             ; an empty text screen, no sprites
             jsr  txt.clear
+            lda  #1
+            ldx  #0
+            ldy  #0
+            stz  cx16.r0
+            stz  cx16.r0+1
+            jsr  snes.map_clear
+            lda  #2
+            jsr  snes.map_clear
+            stz  snes.map_dirty
             jsr  snes.hide_sprites
             jsr  snes.sound_start
             lda  #>snes.VRAM_SPRITES >> 5
@@ -1439,6 +1581,16 @@ _nmi        rep  #$30
             sta  $4306
             lda  #$01
             sta  $420b
+            ; how many of the copies in RAM this blank has the time for
+            lda  #2
+            sta  snes.copy_allow
+            lda  snes.queue_busy
+            bne  +
+            lda  snes.queue_bytes+1
+            cmp  #2
+            bcc  +
+            dec  snes.copy_allow    ; (the draw queue sends 512 bytes or more)
++
             ; the program's own routine for the blank (snes.on_vblank)
             lda  snes.VBLANK_HOOK+1
             beq  +
@@ -1594,32 +1746,69 @@ _queued
             sta  $2110
             xba
             sta  $2110
-            lda  snes.text_busy
-            bne  +
+            ; The copies in RAM that have changed: layer 1's map, the text screen,
+            ; layer 2's map, 2 KB each.  A blank has the time for two of them, or for
+            ; one beside a draw queue of some size; the next blank goes on where this
+            ; one stopped.
+            ldy  snes.copy_allow
+            ldx  snes.copy_turn
+            lda  #3
+            sta  snes.copy_tries
+_copies     cpx  #1
+            beq  _ctext
+            bcs  _cmap2
+            lda  snes.map_dirty
+            and  #1
+            beq  _cnext
+            lda  #1
+            trb  snes.map_dirty
+            lda  #>snes.VRAM_MAP1
+            sta  $2117
+            lda  #>snes.MAP1_COPY
+            bra  _csend
+_cmap2      lda  snes.map_dirty
+            and  #2
+            beq  _cnext
+            lda  #2
+            trb  snes.map_dirty
+            lda  #>snes.VRAM_MAP2
+            sta  $2117
+            lda  #>snes.MAP2_COPY
+            bra  _csend
+_ctext      lda  snes.text_busy
+            bne  _cnext
             lda  snes.text_dirty
-            beq  +
+            beq  _cnext
             stz  snes.text_dirty
-            ; the text screen, as one block (2 KB take some twelve lines' time)
+            lda  #>snes.VRAM_TEXT
+            sta  $2117
+            lda  #>snes.TEXT_SHADOW
+_csend      sta  $4303              ; (the three are in one bank, each at a page's start)
+            stz  $4302
+            lda  #`snes.TEXT_SHADOW
+            sta  $4304
             lda  #$80
             sta  $2115
             stz  $2116
-            lda  #>snes.VRAM_TEXT
-            sta  $2117
             lda  #$01
             sta  $4300              ; to two registers in turn
             lda  #$18
             sta  $4301              ; ($2118 and $2119)
-            lda  #<snes.TEXT_SHADOW
-            sta  $4302
-            lda  #>snes.TEXT_SHADOW
-            sta  $4303
-            lda  #`snes.TEXT_SHADOW
-            sta  $4304
             stz  $4305
             lda  #$08
             sta  $4306              ; 2048 bytes
             lda  #$01
             sta  $420b
+            dey
+_cnext      inx
+            cpx  #3
+            bcc  +
+            ldx  #0
++           cpy  #0
+            beq  +
+            dec  snes.copy_tries
+            bne  _copies
++           stx  snes.copy_turn
 +           inc  snes.frames_lo
             bne  +
             inc  snes.frames_mid

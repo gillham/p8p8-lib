@@ -14,7 +14,7 @@ the tests run programs in MAME).
 | CPU | 65816, in native mode; p8c writes 6502 code with 16-bit arithmetic for words |
 | Program | 32 KB of ROM (`$8000-$ffff`), and seven more banks of 32 KB for code (section 9) |
 | Variables | 7424 bytes (`$0300-$1fff`), and the zero page |
-| Far memory | 120 KB of RAM more, `$7e2d00-$7ffffd`, by addresses of 24 bits |
+| Far memory | 112 KB of RAM more, `$7e4000-$7ffffd`, by addresses of 24 bits |
 | Picture | 256 by 224 pixels; tiles of 8 by 8 |
 | Layers | 1 and 2: 16 colours a tile, 1024 tiles between them.  3: the text |
 | Sprites | 128, of 8 by 8 or 16 by 16 pixels, 16 colours, 512 tiles |
@@ -144,7 +144,30 @@ a whole screen can be queued in one go: it arrives over a few frames.  A
 row or a column that leaves the map goes on in the chip's memory behind
 it: stay inside 32 by 32.
 
-### 4.4 Much at once
+### 4.4 A map in RAM: many cells in a frame
+
+```prog8
+    snes.cell(1, column, row, BRICK)        ; layer 1; at any time
+    if snes.cell_get(1, column, row) == BRICK ...
+    snes.map_clear(1, 0)
+```
+
+| Routine | What |
+|---|---|
+| `snes.cell(layer, column, row, word)` | a cell of layer 1 or 2, in the layer's copy in RAM |
+| `snes.cell_get(layer, column, row)` | what is there |
+| `snes.map_clear(layer, word)` | all 32 by 32 cells |
+
+The library keeps a copy of each of the two maps in RAM and sends a copy
+that changed to the chip in the vertical blank, all of it at once.  So a
+cell costs a few instructions however many change, nothing has to be
+waited for, and the map can be read back: the way to draw a playfield
+whose objects are erased and drawn in every frame.  Use this or the draw
+queue for a layer, not both (the copy overwrites the whole map).  When
+both layers and the text change in the same frame, one of the three waits
+for the next blank.
+
+### 4.5 Much at once
 
 For loading a level, switch the picture off and write directly:
 
@@ -161,7 +184,7 @@ which bank the data of `vram_copy`, `palette` and the queue's copies is: 0
 for the program and the variables, `$7e` or `$7f` for far memory.  Set it
 back to 0 afterwards.
 
-### 4.5 Colours
+### 4.6 Colours
 
 A colour is a word: five bits each of red, green and blue, red lowest
 (`$001f` red, `$03e0` green, `$7c00` blue).  Colour 0 is the screen's
@@ -170,7 +193,7 @@ text's eight colours are colours 1, 5, 9 ... 29, so a game that prints
 uses the layers' palettes 2 to 7 (colours 32 to 127).  The sprites'
 palettes 0 to 7 are colours 128 to 255.
 
-### 4.6 Scrolling
+### 4.7 Scrolling
 
 ```prog8
     snes.scroll1_x += 1         ; layer 1 moves a pixel to the left
@@ -182,7 +205,7 @@ routine gives them to the chip in every frame.  A map wraps around at 256
 pixels.  For a world that is wider, queue the column that comes into view
 (`queue_tiles_down`) before it does.
 
-### 4.7 Sprites
+### 4.8 Sprites
 
 ```prog8
     snes.sprite_tile(0, 1, snes.SPRITE_FRONT + snes.SPRITE_PALETTE * 1)
@@ -204,7 +227,7 @@ that is named, the one to its right and the two below those.  The list
 goes to the chip in every blank, so a sprite moves in the frame after the
 call.  The chip draws 32 sprites on a line and no more.
 
-### 4.8 Text (module `textio`)
+### 4.9 Text (module `textio`)
 
 28 columns and 26 rows, in from the picture's edges.  `txt.print` and the
 other printing routines, `txt.plot(column, row)`, `txt.color(0-7)` (white,
@@ -213,7 +236,7 @@ red, green, blue, yellow, cyan, magenta, grey), `txt.rvs_on()` and
 `txt.getclr`.  Text is in front of everything and can be printed at any
 time; it scrolls at the last row.  The font is OSCII: ASCII codes.
 
-### 4.9 Sending something yourself in the blank
+### 4.10 Sending something yourself in the blank
 
 ```prog8
     asmsub blank() {
@@ -288,7 +311,7 @@ a good level for music.  There is no music player yet.
     farmem.copy(&map, SCRATCH, 2000)
 ```
 
-`$7e2d00-$7effff` and `$7f0000-$7ffffd` are free.  An address there is a
+`$7e4000-$7effff` and `$7f0000-$7ffffd` are free.  An address there is a
 `long`; pointers (`^^type`) stay 16 bits and do not reach it.  Access to
 far memory is slower than to a variable: keep what the inner loops use in
 the 7424 bytes.
