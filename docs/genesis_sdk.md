@@ -215,7 +215,9 @@ that the vertical blank does not write in between.
 It is called 60 times a second (50 on a PAL machine), after the library
 has read the controllers and sent the sprites.  It is an interrupt: keep
 it short, and do not let it change what the main program is in the middle
-of using.  It is skipped in a frame where the main program is writing to
+of using.  That includes subroutines: it must not call one that the main
+program also calls (a subroutine's arguments and variables are there
+once), only its own.  It is skipped in a frame where the main program is writing to
 the picture chip.
 
 ## 5. Input
