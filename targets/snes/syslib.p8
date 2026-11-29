@@ -608,29 +608,29 @@ _done       rts
         }}
     }
 
-    asmsub palette(ubyte first @A, uword data @R1, ubyte count @Y) clobbers(A,Y) {
-        ; -- count colours from data, from colour first on
+    asmsub palette(ubyte first @A, uword data @R1, ubyte count @Y) clobbers(A) {
+        ; -- count colours from data (in the bank snes.source_bank), from colour first on
         %asm {{
             sta  $2121
             tya
-            beq  _done
+            beq  +
+            asl  a
+            sta  $4305
+            lda  #0
+            rol  a
+            sta  $4306
+            stz  $4300              ; byte after byte to one register
+            lda  #$22
+            sta  $4301
             lda  cx16.r1
-            sta  P8ZP_SCRATCH_W1
+            sta  $4302
             lda  cx16.r1+1
-            sta  P8ZP_SCRATCH_W1+1
-            sty  P8ZP_SCRATCH_B1
-            ldy  #0
--           lda  (P8ZP_SCRATCH_W1),y
-            sta  $2122
-            iny
-            lda  (P8ZP_SCRATCH_W1),y
-            sta  $2122
-            iny
-            bne  +
-            inc  P8ZP_SCRATCH_W1+1
-+           dec  P8ZP_SCRATCH_B1
-            bne  -
-_done       rts
+            sta  $4303
+            lda  snes.source_bank
+            sta  $4304
+            lda  #$01
+            sta  $420b
++           rts
         }}
     }
 

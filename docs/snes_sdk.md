@@ -397,16 +397,15 @@ pictures {
     snes.screen_off()
     snes.source_bank = 3
     snes.vram_copy(snes.VRAM_TILES, &pictures.tiles, 8192)
-    snes.palette(32, &pictures.colours, 4)      ; not this one: see below
+    snes.palette(32, &pictures.colours, 4)
     snes.source_bank = 0
     snes.screen_on()
 ```
 
 A label with bytes behind it, in a block that is in a bank.  The routines
-that send by DMA take it from its bank when `snes.source_bank` names it:
-`snes.vram_copy`, and the queue's `queue_tiles`, `queue_tiles_down` and
-`queue_palette`.  `snes.palette` reads with the processor and only sees the
-main bank: queue the colours instead.  For the program itself the data is
+that send data take it from its bank when `snes.source_bank` names it:
+`snes.vram_copy`, `snes.palette`, and the queue's `queue_tiles`,
+`queue_tiles_down` and `queue_palette`.  For the program itself the data is
 at a far address, `mklong2(3, &pictures.tiles)`: `@(address + n)`, `peek`,
 and `farmem.copy(address, &buffer, count)` to bring a piece into RAM.  It
 is not a Prog8 array: `pictures.tiles[i]` does not work.
