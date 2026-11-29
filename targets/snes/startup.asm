@@ -13,12 +13,12 @@ p8_snes_rom_size = $05          ; (overlay_far.asm says 256 KB in a program with
         .fill 16, 0             ; (maker and game code: not used by a header of this kind)
         .text "P8P8 PROGRAM         "   ; the title: 21 characters
         .byte $30               ; LoROM, the fast ROM timing
-        .byte $00               ; a ROM and nothing else
+        .byte $02               ; a ROM, and RAM that a battery keeps
         .byte p8_snes_rom_size  ; 32 KB, or 256 KB with overlays
-        .byte $00               ; no RAM in the cartridge
+        .byte $01               ; 2 KB of it (snes.save)
         .byte $01               ; North America (a 60 Hz machine)
         .byte $00, $00          ; developer, version
-        .word $ffff, $0000      ; the checksum and its complement: not computed (nothing checks them)
+        .word $ffff, $0000      ; the checksum's complement and the checksum: p8c fills them in
         ; the vectors of native mode: cop, brk, abort, nmi, -, irq
         .word 0, 0, p8_snes_rti, p8_snes_rti, p8_snes_rti, p8_snes_nmi, 0, p8_snes_rti
         ; the vectors of emulation mode: cop, -, abort, nmi, reset, irq

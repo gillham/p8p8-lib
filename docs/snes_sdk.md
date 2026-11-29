@@ -12,7 +12,7 @@ the tests run programs in MAME).
 | | |
 |---|---|
 | CPU | 65816, in native mode, at the speed of a fast ROM: about twice a NES for a game's code.  p8c writes 6502 code with 16-bit arithmetic for words |
-| Program | 32 KB of ROM (`$8000-$ffff`), and seven more banks of 32 KB for code (section 9) |
+| Program | 32 KB of ROM (`$8000-$ffff`), and seven more banks of 32 KB for code (section 10) |
 | Variables | 7424 bytes (`$0300-$1fff`), and the zero page |
 | Far memory | 112 KB of RAM more, `$7e4000-$7ffffd`, by addresses of 24 bits |
 | Picture | 256 by 224 pixels; tiles of 8 by 8 |
@@ -21,6 +21,7 @@ the tests run programs in MAME).
 | Colours | 256 of 32768: 128 for the layers (8 palettes of 16), 128 for the sprites |
 | Sound | eight voices: four waves and noise |
 | Controllers | two, twelve buttons each |
+| Saves | 2 KB of RAM with a battery |
 | Frame | 60 a second; the picture chip can be written in the vertical blank |
 
 ## 2. A program
@@ -316,14 +317,29 @@ a good level for music.  There is no music player yet.
 far memory is slower than to a variable: keep what the inner loops use in
 the 7424 bytes.
 
-## 8. Time
+## 8. Saved games
+
+```prog8
+    snes.save[0] = 'R'                  ; a mark
+    snes.save[1] = level
+    ...
+    if snes.save[0] == 'R' ...          ; something was saved before
+```
+
+`snes.save` is an array of 256 bytes in the cartridge's RAM, which keeps
+what is written when the machine is switched off.  It is not cleared at
+the first start either: keep a mark and a checksum with what is saved, and
+take anything else for "nothing saved".  The RAM is 2 KB; the rest is
+reached from `snes.SAVE_RAM` (`@(snes.SAVE_RAM + 300)`).
+
+## 9. Time
 
 `sys.waitvsync()` waits for the next vertical blank, `sys.wait(n)` for
 `n`.  `cbm.RDTIM16()` is the count of blanks since the start.
 `sys.entropy()` gives a number to seed `math.rndseed` with: call it after
 the player has pressed something.
 
-## 9. A program of more than 32 KB
+## 10. A program of more than 32 KB
 
 ```prog8
 main {
@@ -364,11 +380,11 @@ what each bank holds.
 The compiler's `docs/OVERLAYS.md` has the rest (`%overlay` in a single
 subroutine, lists of what goes where, `-overlayinfo`).
 
-## 10. When something goes wrong
+## 11. When something goes wrong
 
 | What | Why |
 |---|---|
-| "Program too long" | the main bank is full: move blocks of code into overlays (section 9) |
+| "Program too long" | the main bank is full: move blocks of code into overlays (section 10) |
 | "ROMable code: this writes into the program" | the program changes an array, string or struct that has values: section 3 |
 | a row of a map shows the wrong tiles | the array is not `@nosplit` |
 | tiles appear a frame or more late | the queue was full and waited; see `snes.QUEUE_BYTES` |
