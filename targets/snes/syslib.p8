@@ -135,6 +135,522 @@ snes {
             rts
         }}
     }
+
+    ; ---- tiles ----
+    ; The picture chip's memory is 32768 words.  The library sets the machine up so:
+    ;   VRAM_TILES    the tiles of layers 1 and 2: 1024 of 16 colours (16 words each)
+    ;   VRAM_SPRITES  the sprites' tiles: 512 of 16 colours
+    ;   VRAM_MAP1     layer 1's map: 32 rows of 32 words
+    ;   VRAM_MAP2     layer 2's map, the same
+    ;   VRAM_FONT, VRAM_TEXT   the library's (the text, which is layer 3)
+    ; A word of a map is the tile's number (0 to 1023) with the TILE_ bits and a
+    ; palette: tile_palette(n) for palettes 0 to 7 (colours n*16 to n*16+15; the text's
+    ; colours are in the first 32, so palettes 2 to 7 are free).
+    const uword VRAM_TILES   = $0000
+    const uword VRAM_SPRITES = $4000
+    const uword VRAM_MAP1    = $6000
+    const uword VRAM_MAP2    = $6400
+    const uword TILE_FLIP_V  = $8000
+    const uword TILE_FLIP_H  = $4000
+    const uword TILE_FRONT   = $2000    ; in front of the sprites of the lower priorities
+    const uword TILE_PALETTE = $0400    ; times the palette's number (0 to 7)
+
+    ; the layers that are shown (snes.layers): the text is LAYER_3
+    const ubyte LAYER_1 = $01
+    const ubyte LAYER_2 = $02
+    const ubyte LAYER_3 = $04
+    const ubyte LAYER_SPRITES = $10
+
+    ; Where the picture of a layer begins in its map, in pixels: the vertical blank's
+    ; routine gives these to the chip in every frame.
+    &uword scroll1_x = $0220
+    &uword scroll1_y = $0222
+    &uword scroll2_x = $0224
+    &uword scroll2_y = $0226
+    ; The bank that the data of snes.vram_copy, snes.palette and the queue's copies is
+    ; in: 0, which is the program and the variables; $7e or $7f for far memory.
+    &ubyte source_bank = $0211
+
+    ; ---- the draw queue ----
+    ; While the picture is shown, the chip's memory can only be written in the vertical
+    ; blank.  The queue_ routines note what is to be written, and the blank's routine
+    ; does it, by DMA: QUEUE_MAX entries and QUEUE_BYTES bytes in one blank.  When
+    ; either is used up, a routine waits for the next blank first.  Data that an entry
+    ; points to must stay as it is until then (snes.await_draw_queue).
+    const ubyte QUEUE_MAX = 32
+    const uword QUEUE_BYTES = 2400
+    &ubyte queue_used = $020e           ; entries that wait
+    &ubyte queue_busy = $020f           ; not 0: an entry is being written
+    &uword queue_bytes = $0212          ; what they are to send
+    const long QUEUE = $7e2c00          ; the entries: kind, address, count, data or value, bank
+    ; what the queue_ routines hand to queue_add
+    &uword q_address = $0214
+    &uword q_count = $0216
+    &uword q_data = $0218
+    &uword q_cost = $021a
+
+    asmsub queue_add(ubyte kind @A) clobbers(A,X,Y) {
+        ; -- puts an entry into the queue: 0 a copy of q_count bytes at q_data to the
+        ;    words from q_address, 1 q_count words of the value q_data, 2 q_count bytes
+        ;    of colours from colour q_address, 3 the one word q_data; with $80, a copy
+        ;    or a fill goes down a column of a map.  q_cost is what it sends, in bytes.
+        %asm {{
+            sta  _kind
+_again      lda  snes.queue_used
+            beq  _room                  ; (an entry that is alone is taken whatever its size)
+            cmp  #snes.QUEUE_MAX
+            bcs  _wait
+            rep  #$20
+            .al
+            lda  snes.queue_bytes
+            clc
+            adc  snes.q_cost
+            cmp  #snes.QUEUE_BYTES+1
+            sep  #$20
+            .as
+            bcc  _room
+_wait       jsr  sys.waitvsync
+            bra  _again
+_room       inc  snes.queue_busy
+            rep  #$30
+            .al
+            .xl
+            lda  snes.queue_used        ; (and queue_busy, which is 1)
+            and  #$00ff
+            asl  a
+            asl  a
+            asl  a
+            tax
+            lda  snes.q_address
+            sta  snes.QUEUE+1,x
+            lda  snes.q_count
+            sta  snes.QUEUE+3,x
+            lda  snes.q_data
+            sta  snes.QUEUE+5,x
+            lda  snes.queue_bytes
+            clc
+            adc  snes.q_cost
+            sta  snes.queue_bytes
+            sep  #$20
+            .as
+            lda  _kind
+            sta  snes.QUEUE,x
+            lda  snes.source_bank
+            sta  snes.QUEUE+7,x
+            sep  #$10
+            .xs
+            inc  snes.queue_used
+            dec  snes.queue_busy
+            rts
+            .section BSS
+_kind       .byte  ?
+            .send BSS
+            ; !notreached!
+        }}
+    }
+
+    asmsub queue_tile(uword address @R0, uword tile @R1) clobbers(A,X,Y) {
+        ; -- one word of a map (snes.tile_address says where a cell is)
+        %asm {{
+            lda  #3
+            ldx  #2
+            ldy  #0
+            jmp  queue_tiles._entry
+        }}
+    }
+
+    asmsub queue_tiles(uword address @R0, uword data @R1, uword count @R2) clobbers(A,X,Y) {
+        ; -- count words from data, to a row of a map from address on, or to anywhere
+        ;    else in the chip's memory (tiles are loaded so)
+        %asm {{
+            lda  #0
+_copy       pha
+            lda  cx16.r2
+            asl  a
+            tax
+            lda  cx16.r2+1
+            rol  a
+            tay
+            pla
+_entry      stx  snes.q_cost
+            sty  snes.q_cost+1
+            ldx  cx16.r0
+            stx  snes.q_address
+            ldx  cx16.r0+1
+            stx  snes.q_address+1
+            ldx  cx16.r1
+            stx  snes.q_data
+            ldx  cx16.r1+1
+            stx  snes.q_data+1
+            ; (a copy's count is in bytes, a fill's in words)
+            ldx  cx16.r2
+            ldy  cx16.r2+1
+            bit  #1
+            bne  +
+            ldx  snes.q_cost
+            ldy  snes.q_cost+1
++           stx  snes.q_count
+            sty  snes.q_count+1
+            cpx  #0
+            bne  +
+            cpy  #0
+            bne  +
+            cmp  #3
+            beq  +
+            rts                         ; nothing to send
++           jmp  snes.queue_add
+        }}
+    }
+
+    asmsub queue_tiles_down(uword address @R0, uword data @R1, uword count @R2) clobbers(A,X,Y) {
+        ; -- count words from data, down a column of a map from address on
+        %asm {{
+            lda  #$80
+            jmp  queue_tiles._copy
+        }}
+    }
+
+    asmsub queue_fill(uword address @R0, uword tile @R1, uword count @R2) clobbers(A,X,Y) {
+        ; -- the same word count times, along a row of a map from address on
+        %asm {{
+            lda  #1
+            jmp  queue_tiles._copy
+        }}
+    }
+
+    asmsub queue_fill_down(uword address @R0, uword tile @R1, uword count @R2) clobbers(A,X,Y) {
+        ; -- the same word count times, down a column
+        %asm {{
+            lda  #$81
+            jmp  queue_tiles._copy
+        }}
+    }
+
+    asmsub queue_palette(ubyte first @A, uword data @R1, ubyte count @Y) clobbers(A,X,Y) {
+        ; -- count colours (words: 5 bits each of red, green and blue, red lowest) from
+        ;    colour first on.  0 to 127 are the layers', 128 to 255 the sprites'.
+        %asm {{
+            sta  snes.q_address
+            stz  snes.q_address+1
+            lda  cx16.r1
+            sta  snes.q_data
+            lda  cx16.r1+1
+            sta  snes.q_data+1
+            tya
+            beq  +
+            asl  a
+            sta  snes.q_count
+            sta  snes.q_cost
+            lda  #0
+            rol  a
+            sta  snes.q_count+1
+            sta  snes.q_cost+1
+            lda  #2
+            jmp  snes.queue_add
++           rts
+        }}
+    }
+
+    asmsub await_draw_queue() clobbers(A) {
+        ; -- waits until everything in the queue is in the chip's memory
+        %asm {{
+-           lda  snes.queue_used
+            bne  -
+            rts
+        }}
+    }
+
+    asmsub tile_address(ubyte layer @A, ubyte column @X, ubyte row @Y) -> uword @AY {
+        ; -- where in the chip's memory the cell of a layer's map is (layer 1 or 2;
+        ;    columns and rows 0 to 31)
+        %asm {{
+            cmp  #2
+            lda  #>snes.VRAM_MAP1
+            bcc  +
+            lda  #>snes.VRAM_MAP2
++           sta  P8ZP_SCRATCH_B1
+            tya
+            lsr  a
+            lsr  a
+            lsr  a
+            ora  P8ZP_SCRATCH_B1
+            sta  P8ZP_SCRATCH_B1
+            tya
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            stx  P8ZP_SCRATCH_REG
+            ora  P8ZP_SCRATCH_REG
+            ldy  P8ZP_SCRATCH_B1
+            rts
+        }}
+    }
+
+    asmsub layers(ubyte shown @A) {
+        ; -- which layers are shown: LAYER_1 | LAYER_2 | LAYER_3 | LAYER_SPRITES (all,
+        ;    at the start)
+        %asm {{
+            sta  $212c
+            rts
+        }}
+    }
+
+    ; ---- the chip's memory at once: while nothing is shown (snes.screen_off) ----
+
+    asmsub vram_copy(uword address @R0, uword data @R1, uword count @R2) clobbers(A) {
+        ; -- count bytes from data (in the bank snes.source_bank) to the words from
+        ;    address on
+        %asm {{
+            lda  cx16.r2
+            ora  cx16.r2+1
+            beq  +
+            lda  #$80
+            sta  $2115
+            lda  cx16.r0
+            sta  $2116
+            lda  cx16.r0+1
+            sta  $2117
+            lda  #$01
+            sta  $4300
+            lda  #$18
+            sta  $4301
+            lda  cx16.r1
+            sta  $4302
+            lda  cx16.r1+1
+            sta  $4303
+            lda  snes.source_bank
+            sta  $4304
+            lda  cx16.r2
+            sta  $4305
+            lda  cx16.r2+1
+            sta  $4306
+            lda  #$01
+            sta  $420b
++           rts
+        }}
+    }
+
+    asmsub vram_fill(uword address @R0, uword value @R1, uword count @R2) clobbers(A,X,Y) {
+        ; -- the word value count times, from address on
+        %asm {{
+            lda  #$80
+            sta  $2115
+            lda  cx16.r0
+            sta  $2116
+            lda  cx16.r0+1
+            sta  $2117
+            ldx  cx16.r2
+            ldy  cx16.r2+1
+-           cpx  #0
+            bne  +
+            cpy  #0
+            beq  _done
+            dey
++           dex
+            lda  cx16.r1
+            sta  $2118
+            lda  cx16.r1+1
+            sta  $2119
+            bra  -
+_done       rts
+        }}
+    }
+
+    asmsub vram_read(uword address @R0) -> uword @AY {
+        ; -- the word at that address of the chip's memory
+        %asm {{
+            lda  #$80
+            sta  $2115
+            lda  cx16.r0
+            sta  $2116
+            lda  cx16.r0+1
+            sta  $2117
+            lda  $2139                  ; (the first read is of what was fetched before)
+            ldy  $213a
+            lda  $2139
+            ldy  $213a
+            rts
+        }}
+    }
+
+    asmsub palette(ubyte first @A, uword data @R1, ubyte count @Y) clobbers(A,Y) {
+        ; -- count colours from data, from colour first on
+        %asm {{
+            sta  $2121
+            tya
+            beq  _done
+            lda  cx16.r1
+            sta  P8ZP_SCRATCH_W1
+            lda  cx16.r1+1
+            sta  P8ZP_SCRATCH_W1+1
+            sty  P8ZP_SCRATCH_B1
+            ldy  #0
+-           lda  (P8ZP_SCRATCH_W1),y
+            sta  $2122
+            iny
+            lda  (P8ZP_SCRATCH_W1),y
+            sta  $2122
+            iny
+            bne  +
+            inc  P8ZP_SCRATCH_W1+1
++           dec  P8ZP_SCRATCH_B1
+            bne  -
+_done       rts
+        }}
+    }
+
+    ; ---- sprites ----
+    ; 128 sprites.  A sprite is a tile of the sprites' own (0 to 511) at a place, small
+    ; (8 by 8 pixels) or large (16 by 16: four tiles, the one named and its neighbours
+    ; to the right and below in a sheet 16 tiles wide).  The list is kept in RAM and
+    ; goes to the chip in every vertical blank.
+    const ubyte SPRITE_FLIP_V = $80
+    const ubyte SPRITE_FLIP_H = $40
+    const ubyte SPRITE_FRONT  = $30     ; in front of the layers (of the text only where it says so)
+    const ubyte SPRITE_MIDDLE = $20     ; behind layer 1 and 2's tiles that have TILE_FRONT
+    const ubyte SPRITE_BEHIND = $00     ; behind all tiles of layers 1 and 2
+    const ubyte SPRITE_PALETTE = $02    ; times the palette's number (0 to 7: colours 128 + n*16)
+    const ubyte SPRITE_TILE_HIGH = $01  ; tiles 256 to 511
+    const long OAM = $7e2800            ; 128 times: x, y, tile, attributes; then 32 bytes of 2 bits each
+
+    asmsub sprite_tile(ubyte number @X, ubyte tile @A, ubyte attributes @Y) clobbers(A,X,Y) {
+        ; -- what a sprite shows: the tile, and the SPRITE_ bits with a palette
+        %asm {{
+            pha
+            jsr  _slot
+            .xl
+            pla
+            sta  snes.OAM+2,x
+            tya
+            sta  snes.OAM+3,x
+            sep  #$10
+            .xs
+            rts
+
+            ; X = 4 times the sprite's number, 16 bits wide when this returns
+_slot       rep  #$30
+            .al
+            .xl
+            txa
+            and  #$007f
+            asl  a
+            asl  a
+            tax
+            sep  #$20
+            .as
+            rts
+            .xs
+
+            ; a bit of the sprite X in the list's second part is set (A not 0) or
+            ; cleared: Y = 1 for the ninth bit of its x, 2 for "large"
+_high       sta  _value
+            sty  _mask
+            txa
+            and  #3
+            beq  +
+            tay
+-           asl  _mask
+            asl  _mask
+            dey
+            bne  -
++           txa
+            and  #$7f
+            lsr  a
+            lsr  a
+            tax
+            lda  _mask
+            eor  #$ff
+            and  snes.OAM+512,x
+            ldy  _value
+            beq  +
+            ora  _mask
++           sta  snes.OAM+512,x
+            rts
+            .section BSS
+_value      .byte  ?
+_mask       .byte  ?
+_number     .byte  ?
+            .send BSS
+            ; !notreached!
+        }}
+    }
+
+    asmsub sprite_position(ubyte number @X, uword x @R0, ubyte y @A) clobbers(A,X,Y) {
+        ; -- where a sprite's top left corner is: x 0 to 255 on the screen, and -255 to
+        ;    -1 for a sprite that comes in from the left; y 0 to 223
+        %asm {{
+            pha
+            stx  sprite_tile._number
+            jsr  sprite_tile._slot
+            .xl
+            lda  cx16.r0
+            sta  snes.OAM,x
+            pla
+            sta  snes.OAM+1,x
+            sep  #$10
+            .xs
+            ldx  sprite_tile._number
+            lda  cx16.r0+1
+            and  #1
+            ldy  #1
+            jmp  sprite_tile._high
+        }}
+    }
+
+    asmsub sprite_hide(ubyte number @X) clobbers(A,X,Y) {
+        ; -- the sprite is not shown (it is put off the screen's left)
+        %asm {{
+            stx  sprite_tile._number
+            jsr  sprite_tile._slot
+            .xl
+            lda  #0
+            sta  snes.OAM,x
+            sep  #$10
+            .xs
+            ldx  sprite_tile._number
+            lda  #1
+            tay
+            jmp  sprite_tile._high
+        }}
+    }
+
+    asmsub sprite_large(ubyte number @X, bool large @A) clobbers(A,X,Y) {
+        ; -- a sprite of 16 by 16 pixels, or of 8 by 8 again
+        %asm {{
+            ldy  #2
+            jmp  sprite_tile._high
+        }}
+    }
+
+    asmsub hide_sprites() clobbers(A,X,Y) {
+        ; -- no sprite is shown, and all are small
+        %asm {{
+            rep  #$10
+            .xl
+            ldx  #508
+-           lda  #0
+            sta  snes.OAM,x
+            sta  snes.OAM+2,x
+            sta  snes.OAM+3,x
+            lda  #$f0
+            sta  snes.OAM+1,x
+            dex
+            dex
+            dex
+            dex
+            bpl  -
+            sep  #$10
+            .xs
+            ldx  #31
+            lda  #$55
+-           sta  snes.OAM+512,x
+            dex
+            bpl  -
+            rts
+        }}
+    }
 }
 
 cbm {
@@ -503,8 +1019,24 @@ p8_sys_startup {
             ; the font: a character's eight rows are the tile's first bit plane, the
             ; second is empty (so a character has colour 1 of its palette, on nothing).
             ; Tiles 0 to 127 are the characters, 128 to 255 the same reversed.
+            ; the chip's memory is emptied: tile 0 of every kind shows nothing
             lda  #$80
             sta  $2115              ; the address goes up after the second byte of a word
+            stz  $2116
+            stz  $2117
+            lda  #$09
+            sta  $4300              ; one byte, again and again, to two registers in turn
+            lda  #$18
+            sta  $4301
+            lda  #<_zero
+            sta  $4302
+            lda  #>_zero
+            sta  $4303
+            stz  $4304
+            stz  $4305
+            stz  $4306              ; (0: 65536 bytes)
+            lda  #$01
+            sta  $420b
             stz  $2116
             lda  #>snes.VRAM_FONT
             sta  $2117
@@ -551,8 +1083,16 @@ _tile       ldy  #0
             inx
             cpx  #16
             bne  --
-            ; an empty text screen
+            ; an empty text screen, no sprites
             jsr  txt.clear
+            jsr  snes.hide_sprites
+            lda  #>snes.VRAM_SPRITES >> 5
+            sta  $2101              ; the sprites' tiles; sprites of 8 by 8 and of 16 by 16
+            lda  #>snes.VRAM_MAP1
+            sta  $2107              ; layer 1's map: 32 by 32
+            lda  #>snes.VRAM_MAP2
+            sta  $2108              ; layer 2's
+            stz  $210b              ; the tiles of both
             ; mode 1 (two layers of 16 colours, which are the program's, and layer 3
             ; with 4), layer 3 in front of everything
             lda  #$09
@@ -564,8 +1104,8 @@ _tile       ldy  #0
             lda  #$ff
             sta  $2112              ; (the chip draws a layer's row 1 on the first line)
             sta  $2112
-            lda  #$04
-            sta  $212c              ; layer 3 is shown
+            lda  #$17
+            sta  $212c              ; the three layers and the sprites are shown
             lda  #1
             sta  snes.text_dirty
             lda  #$81
@@ -574,6 +1114,7 @@ _tile       ldy  #0
             sta  $2100              ; the picture, at full brightness
             rts
 
+_zero       .byte  0
 _colours    .word  $7fff, $295f, $2bea, $7e0c, $23ff, $7fe8, $7d5f, $4210
 
             ; ---- the routine of the vertical blank ----
@@ -593,6 +1134,173 @@ _nmi        rep  #$30
             phk
             plb
             lda  $4210              ; (the interrupt is acknowledged by reading this)
+            ; the sprites' list, all of it
+            stz  $2102
+            stz  $2103
+            stz  $4300
+            lda  #$04
+            sta  $4301
+            lda  #<snes.OAM
+            sta  $4302
+            lda  #>snes.OAM
+            sta  $4303
+            lda  #`snes.OAM
+            sta  $4304
+            lda  #<544
+            sta  $4305
+            lda  #>544
+            sta  $4306
+            lda  #$01
+            sta  $420b
+            ; the draw queue
+            lda  snes.queue_busy
+            beq  +
+            jmp  _queued
++           lda  snes.queue_used
+            bne  +
+            jmp  _queued
++           rep  #$10
+            .xl
+            ldy  snes.queue_used        ; (and queue_busy, which is 0)
+            ldx  #0
+_entry      lda  snes.QUEUE,x
+            and  #3
+            beq  _qcopy
+            cmp  #2
+            beq  _qcolours
+            bcc  _qfill
+            ; one word
+            lda  #$80
+            jsr  _qaddress
+            lda  snes.QUEUE+5,x
+            sta  $2118
+            lda  snes.QUEUE+6,x
+            sta  $2119
+            bra  _qnext
+_qcopy      lda  #$80
+            jsr  _qaddress
+            lda  #$01
+            sta  $4300
+            lda  #$18
+            sta  $4301
+_qsend      lda  snes.QUEUE+5,x
+            sta  $4302
+            lda  snes.QUEUE+6,x
+            sta  $4303
+            lda  snes.QUEUE+7,x
+            sta  $4304
+            jsr  _qgo
+            bra  _qnext
+_qcolours   lda  snes.QUEUE+1,x
+            sta  $2121
+            stz  $4300
+            lda  #$22
+            sta  $4301
+            bra  _qsend
+            ; a fill: the value's low bytes and then its high bytes, each from the one
+            ; byte of the entry
+_qfill      lda  #$00
+            jsr  _qaddress
+            lda  #$08
+            sta  $4300
+            lda  #$18
+            sta  $4301
+            rep  #$20
+            .al
+            txa
+            clc
+            adc  #<>snes.QUEUE+5
+            sta  $4302
+            sep  #$20
+            .as
+            lda  #`snes.QUEUE
+            sta  $4304
+            jsr  _qgo
+            lda  #$80
+            jsr  _qaddress
+            lda  #$19
+            sta  $4301
+            rep  #$20
+            .al
+            txa
+            clc
+            adc  #<>snes.QUEUE+6
+            sta  $4302
+            sep  #$20
+            .as
+            jsr  _qgo
+_qnext      rep  #$20
+            .al
+            txa
+            clc
+            adc  #8
+            tax
+            sep  #$20
+            .as
+            dey
+            beq  +
+            jmp  _entry
++           sep  #$10
+            .xs
+            stz  snes.queue_used
+            stz  snes.queue_bytes
+            stz  snes.queue_bytes+1
+            bra  _queued
+
+            .xl
+            ; the address of an entry, and how it goes on: A is $80 (after a word's
+            ; second byte) or 0 (after its first), by 32 for an entry that goes down
+_qaddress   pha
+            lda  snes.QUEUE,x
+            bpl  +
+            pla
+            ora  #$01
+            pha
++           pla
+            sta  $2115
+            lda  snes.QUEUE+1,x
+            sta  $2116
+            lda  snes.QUEUE+2,x
+            sta  $2117
+            rts
+            ; an entry's count, and off it goes
+_qgo        lda  snes.QUEUE+3,x
+            sta  $4305
+            lda  snes.QUEUE+4,x
+            sta  $4306
+            lda  #$01
+            sta  $420b
+            rts
+            .xs
+
+_queued
+            ; where the layers' pictures begin (the chip draws a map's line 1 first)
+            lda  snes.scroll1_x
+            sta  $210d
+            lda  snes.scroll1_x+1
+            sta  $210d
+            lda  snes.scroll2_x
+            sta  $210f
+            lda  snes.scroll2_x+1
+            sta  $210f
+            rep  #$20
+            .al
+            lda  snes.scroll1_y
+            dec  a
+            sep  #$20
+            .as
+            sta  $210e
+            xba
+            sta  $210e
+            rep  #$20
+            .al
+            lda  snes.scroll2_y
+            dec  a
+            sep  #$20
+            .as
+            sta  $2110
+            xba
+            sta  $2110
             lda  snes.text_busy
             bne  +
             lda  snes.text_dirty
