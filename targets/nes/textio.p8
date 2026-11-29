@@ -27,7 +27,8 @@ txt {
 
     asmsub chrout(ubyte character @A) {
         ; -- prints a character at the cursor.  10 and 13 start a new line, 147 and 12
-        ;    clear the screen, 19 puts the cursor at the top, 8 goes back one column.
+        ;    clear the screen, 19 puts the cursor at the top, 8 goes back one column,
+        ;    18 and 146 switch reversed text on and off (txt.rvs_on, txt.rvs_off).
         ;    A, X and Y are kept (the shared print routines count on it).
         %asm {{
             jsr  nes.echo
@@ -76,6 +77,16 @@ _cls        jsr  clear
             lda  #0
             sta  col
             sta  row
+            beq  _done
++           cmp  #18
+            bne  +
+            lda  #$80                ; (txt.rvs_on: the font's tiles 128 to 255)
+            sta  reverse
+            bne  _done
++           cmp  #146
+            bne  +
+            lda  #0                  ; (txt.rvs_off)
+            sta  reverse
             beq  _done
 +           cmp  #8
             bne  _done
@@ -204,15 +215,6 @@ _y          .byte  ?
             lda  #0
             jmp  nes.queue_add
         }}
-    }
-
-    sub rvs_on() {
-        ; -- what is printed from now on is reversed (the font's tiles 128 to 255)
-        reverse = $80
-    }
-
-    sub rvs_off() {
-        reverse = 0
     }
 
     sub plot(ubyte column, ubyte line) {
