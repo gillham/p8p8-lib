@@ -4,6 +4,7 @@
 ; destination is in the same bank.  A call out of the bank leaves two return addresses:
 ; the subroutine's rts goes to an rtl that is the first byte of every bank ($8000), and
 ; that comes back here.  No register and no flag is changed on the way.
+; (The program runs in banks $80 on, where the ROM is read faster: startup.asm.)
 p8far_jsr .macro
         .if ((\1) >> 16) == (* >> 16)
         jsr  \1
@@ -12,7 +13,7 @@ p8far_jsr .macro
         phk
         pea  #<>_back-1
         pea  #$8000-1
-        jml  \1
+        jml  (\1) | $800000
 _back
         .bend
         .endif
@@ -27,7 +28,7 @@ p8far_jmp .macro
         phk
         pea  #$8001-1
         pea  #$8000-1
-        jml  \1
+        jml  (\1) | $800000
         .endif
         .endm
 
@@ -38,6 +39,6 @@ p8far_bra .macro
         phk
         pea  #$8001-1
         pea  #$8000-1
-        jml  \1
+        jml  (\1) | $800000
         .endif
         .endm

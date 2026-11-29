@@ -12,7 +12,7 @@ p8_snes_rom_size = $05          ; (overlay_far.asm says 256 KB in a program with
 *       = $ffb0
         .fill 16, 0             ; (maker and game code: not used by a header of this kind)
         .text "P8P8 PROGRAM         "   ; the title: 21 characters
-        .byte $20               ; LoROM, the slow ROM timing
+        .byte $30               ; LoROM, the fast ROM timing
         .byte $00               ; a ROM and nothing else
         .byte p8_snes_rom_size  ; 32 KB, or 256 KB with overlays
         .byte $00               ; no RAM in the cartridge
@@ -20,7 +20,7 @@ p8_snes_rom_size = $05          ; (overlay_far.asm says 256 KB in a program with
         .byte $00, $00          ; developer, version
         .word $ffff, $0000      ; the checksum and its complement: not computed (nothing checks them)
         ; the vectors of native mode: cop, brk, abort, nmi, -, irq
-        .word 0, 0, p8_snes_rti, p8_snes_rti, p8_snes_rti, p8_sys_startup.init_system._nmi, 0, p8_snes_rti
+        .word 0, 0, p8_snes_rti, p8_snes_rti, p8_snes_rti, p8_snes_nmi, 0, p8_snes_rti
         ; the vectors of emulation mode: cop, -, abort, nmi, reset, irq
         .word 0, 0, p8_snes_rti, 0, p8_snes_rti, p8_snes_nmi_emulation, p8_snes_reset, p8_snes_rti
 
@@ -33,6 +33,16 @@ p8_snes_reset
         sei
         clc
         xce                     ; native mode, for good
+        ; The ROM is in the machine's memory twice: in banks $00 on, where the
+        ; processor reads it at the speed of slow ROMs, and in banks $80 on, where it
+        ; reads a third faster once it is told to.  The vectors are bank $00's; the
+        ; program runs in bank $80, and its overlays in the banks after that.
+        jml  $800000 | p8_snes_fast
+p8_snes_nmi
+        jml  $800000 | p8_sys_startup.init_system._nmi
+p8_snes_fast
+        lda  #1
+        sta  $420d              ; fast
         rep  #$38               ; 16-bit registers for a moment, no decimal mode
         .al
         .xl
@@ -44,7 +54,7 @@ p8_snes_reset
         .as
         .xs
         phk
-        plb                     ; the data bank is 0
+        plb                     ; the data bank is the program's ($80: the same RAM and registers as in 0)
         lda  #$8f
         sta  $2100              ; nothing is shown
         stz  $4200              ; no NMI, the controllers are not read
@@ -90,9 +100,9 @@ p8_snes_reset
         lda  #$ff
         sta  $4201
         ldx  #$02
--       stz  $4200,x            ; $4202-$420d
+-       stz  $4200,x            ; $4202-$420c ($420d is the ROM's speed, set above)
         inx
-        cpx  #$0e
+        cpx  #$0d
         bne  -
         ; the first 8 KB of RAM are emptied (nothing is on the stack yet)
         rep  #$10

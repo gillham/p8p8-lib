@@ -11,7 +11,7 @@ the tests run programs in MAME).
 
 | | |
 |---|---|
-| CPU | 65816, in native mode; p8c writes 6502 code with 16-bit arithmetic for words |
+| CPU | 65816, in native mode, at the speed of a fast ROM: about twice a NES for a game's code.  p8c writes 6502 code with 16-bit arithmetic for words |
 | Program | 32 KB of ROM (`$8000-$ffff`), and seven more banks of 32 KB for code (section 9) |
 | Variables | 7424 bytes (`$0300-$1fff`), and the zero page |
 | Far memory | 112 KB of RAM more, `$7e4000-$7ffffd`, by addresses of 24 bits |
