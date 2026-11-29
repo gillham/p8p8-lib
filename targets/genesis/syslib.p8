@@ -153,7 +153,18 @@ genesis.p8_colour_command:
     asmsub cell(ubyte layer @D0, ubyte column @D1, ubyte row @D2, uword tile @D3) {
         ; -- a cell of a layer (LAYER_A or LAYER_B; columns 0 to 63, rows 0 to 31)
         %asm {{
-            bsr.s   genesis.p8_cell_command
+            and.w   #1,d0
+            ror.w   #3,d0
+            and.w   #63,d1
+            add.w   d1,d1
+            add.w   d1,d0
+            moveq   #31,d1
+            and.w   d2,d1
+            lsl.w   #7,d1
+            add.w   d1,d0
+            swap    d0
+            move.w  #3,d0
+            bset    #30,d0
             addq.b  #1,genesis.vdp_busy
             move.l  d0,$c00004
             move.w  d3,$c00000
@@ -161,10 +172,22 @@ genesis.p8_colour_command:
             rts
 
             ; d0 layer, d1 column, d2 row  ->  d0.l = what the chip is told to write
-            ; the cell
+            ; the cell (the maps are at $c000 and $e000: the address's two highest
+            ; bits, which the chip wants apart, are always set)
 genesis.p8_cell_command:
-            bsr.s   genesis.p8_cell_address
-            bra     genesis.p8_write_command
+            and.w   #1,d0
+            ror.w   #3,d0
+            and.w   #63,d1
+            add.w   d1,d1
+            add.w   d1,d0
+            moveq   #31,d1
+            and.w   d2,d1
+            lsl.w   #7,d1
+            add.w   d1,d0
+            swap    d0
+            move.w  #3,d0
+            bset    #30,d0
+            rts
 genesis.p8_cell_address:
             and.w   #1,d0
             ror.w   #3,d0

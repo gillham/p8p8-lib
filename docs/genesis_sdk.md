@@ -13,7 +13,7 @@ underneath.
 |---|---|
 | Processor | a 68000 at 7.6 MHz |
 | Program | the cartridge's ROM, up to 4 MB |
-| Variables | 60 KB of RAM (and 4 KB of stack) |
+| Variables | 28 KB of RAM, and 32 KB more to use by address (see 3) |
 | Screen | 320 by 224 dots: 40 by 28 tiles of 8 by 8 |
 | Layers | two, A in front of B, each a map of 64 by 32 cells that scrolls |
 | Tiles | 1280 for the program, 16 colours each (4 bits a dot) |
@@ -86,7 +86,17 @@ It needs `vasmm68k_mot` and `vlink`.  Any Genesis emulator runs the file.
   shown.  A routine in the vertical blank (`genesis.on_vblank`) may call
   them too: it is not called while the main program is in the middle of
   one.
-- An address is 32 bits (`long`, or `&name`); a `uword` does not hold one.
+- An address is 32 bits (`long`, `^^ubyte`, or `&name`); a `uword` does
+  not hold one.  A parameter that takes `&array` is `^^ubyte`, which is
+  16 bits on the 6502 machines and 32 here.
+- **Variables have 28 KB**, in the RAM's upper half where the processor
+  reaches them fastest.  The lower half (`$ff0000` to `$ff7fff`, 32 KB) is
+  free for large buffers by address (`&ubyte[16384] big = $ff0000`).  A
+  program with more than about 20 KB of variables gets all 60 KB as
+  variables instead, a little slower.
+- **Speed.**  Words and longs cost no more than bytes here, so there is no
+  need to avoid them.  Loops that search arrays of objects are what a tick
+  is spent in; in assembly they are several times faster (see section 9).
 - Floats work, slowly (no FPU).  No keyboard, no files.
 
 ## 4. Drawing
@@ -263,7 +273,44 @@ else for "nothing saved".
 them.  `genesis.frames` (a `long`) counts them since the start.
 `sys.entropy()` gives 16 bits for `math.rndseed`, from when it is called.
 
-## 9. When something goes wrong
+## 9. A routine in assembly
+
+```prog8
+    asmsub droneAt(ubyte x @D0, ubyte y @D1) -> ubyte @D0 {
+        %asm {{
+            move.l  d3,-(sp)
+            lea     p8b_game.p8v_ey,a0
+            lea     p8b_game.p8v_ex,a1
+            moveq   #0,d3
+.loop:      cmp.b   (a0,d3.w),d1
+            bne.s   .next
+            cmp.b   (a1,d3.w),d0
+            beq.s   .found
+.next:      addq.w  #1,d3
+            cmp.w   #p8b_game.p8c_DRONES,d3
+            bcs.s   .loop
+            move.l  #255,d3
+.found:     move.l  d3,d0
+            move.l  (sp)+,d3
+            rts
+        }}
+    }
+```
+
+- The assembler is vasm, Motorola syntax.  A label that starts with a dot
+  is local to the routine.
+- Arguments come in the registers that the declaration names, a byte with
+  zeros above it; the result goes back in `d0`.
+- `d0`, `d1`, `a0` and `a1` are free; every other register must come back
+  as it was (`a5` is the frame, `a7` the stack).
+- A variable `name` of block `game` is `p8b_game.p8v_name`, a constant
+  `p8b_game.p8c_NAME`, a subroutine `p8b_game.p8s_name` (without those
+  prefixes in a block with `%option no_symbol_prefixing`, as the library's
+  are: `genesis.frames`).
+- A Prog8 subroutine is called with `jsr`, its first two arguments in `d0`
+  and `d1` when they are bytes or words.
+
+## 10. When something goes wrong
 
 - **The screen turns red and everything stops**: the 68000 refused
   something, most often a word or a long at an odd address (rule 2 in
