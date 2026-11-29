@@ -52,7 +52,22 @@ main {
 A program that returns from `main.start` stops there, with the picture as
 it is: a cartridge has nothing to return to.
 
-### 2.2 Build and run
+### 2.2 The game's name
+
+The cartridge's header has a title of 21 characters, which emulators and
+cartridge menus show.  It is "P8P8 PROGRAM" unless the program has this
+block (capitals, digits and spaces):
+
+```prog8
+snesheader {
+    %option force_output
+    %asm {{
+title = "MY GAME"
+    }}
+}
+```
+
+### 2.3 Build and run
 
 ```
 p8c -target snes game.p8         # writes game.sfc
@@ -61,7 +76,7 @@ p8c -target snes game.p8         # writes game.sfc
 `game.sfc` runs in any SNES emulator and from a flash cartridge.  It needs
 `64tass` to build.
 
-### 2.3 Space
+### 2.4 Space
 
 `p8c -target snes -meminfo game.p8` prints what the program and its
 variables take.  What does not fit in the 7424 bytes of variables goes to

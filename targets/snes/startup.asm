@@ -11,11 +11,16 @@ snessave .block                 ; (the module snessave, where it is imported, is
 p8_snes_cart_type = $00         ;  instead: a ROM with 2 KB of RAM that a battery keeps)
 p8_snes_ram_size = $00
         .bend
+p8b_snesheader .block           ; (a program's block "snesheader" with title = "..." is this
+title = "P8P8 PROGRAM"          ;  block instead: the game's name, 21 characters at most)
+        .bend
         .endweak
 
 *       = $ffb0
         .fill 16, 0             ; (maker and game code: not used by a header of this kind)
-        .text "P8P8 PROGRAM         "   ; the title: 21 characters
+        .cerror len(p8b_snesheader.title) > 21, "the title in the block snesheader is longer than 21 characters"
+        .text p8b_snesheader.title      ; the title: 21 characters
+        .fill 21 - len(p8b_snesheader.title), ' '
         .byte $30               ; LoROM, the fast ROM timing
         .byte snessave.p8_snes_cart_type ; a ROM, with RAM that a battery keeps where snessave is imported
         .byte p8_snes_rom_size  ; 32 KB, or 256 KB with overlays
