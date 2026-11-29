@@ -53,11 +53,10 @@ txt {
             move.b  txt.col,d1
             bsr     txt.p8_command
             or.l    #$40000000,d1
-            move.w  sr,-(sp)
-            ori.w   #$0700,sr
+            addq.b  #1,genesis.vdp_busy
             move.l  d1,$c00004
             move.w  d0,$c00000
-            move.w  (sp)+,sr
+            subq.b  #1,genesis.vdp_busy
             addq.b  #1,txt.col
             cmp.b   #40,txt.col
             bcc.s   .newline
@@ -82,15 +81,14 @@ txt {
             swap    d1
             move.w  #3,d1
             or.l    #$40000000,d1
-            move.w  sr,-(sp)
-            ori.w   #$0700,sr
+            addq.b  #1,genesis.vdp_busy
             move.l  #$40000010,$c00004
             move.w  d0,$c00000
             move.l  d1,$c00004
             moveq   #63,d1
 .empty:     clr.w   $c00000
             dbra    d1,.empty
-            move.w  (sp)+,sr
+            subq.b  #1,genesis.vdp_busy
             rts
 
             ; d1.w = line * 256 + column  ->  d1.l = what the picture chip is told to
@@ -123,11 +121,10 @@ txt.p8_command:
             move.b  d2,d0
             add.w   #1280,d0
             or.w    txt.attribute,d0
-            move.w  sr,-(sp)
-            ori.w   #$0700,sr
+            addq.b  #1,genesis.vdp_busy
             move.l  d1,$c00004
             move.w  d0,$c00000
-            move.w  (sp)+,sr
+            subq.b  #1,genesis.vdp_busy
             rts
         }}
     }
@@ -145,11 +142,10 @@ txt.p8_cell:
             lsl.w   #8,d1
             move.b  d0,d1
             bsr     txt.p8_command
-            move.w  sr,-(sp)
-            ori.w   #$0700,sr
+            addq.b  #1,genesis.vdp_busy
             move.l  d1,$c00004
             move.w  $c00000,d0
-            move.w  (sp)+,sr
+            subq.b  #1,genesis.vdp_busy
             rts
         }}
     }
@@ -172,11 +168,10 @@ txt.p8_cell:
             move.b  d0,d1
             bsr     txt.p8_command
             or.l    #$40000000,d1
-            move.w  sr,-(sp)
-            ori.w   #$0700,sr
+            addq.b  #1,genesis.vdp_busy
             move.l  d1,$c00004
             move.w  a0,$c00000
-            move.w  (sp)+,sr
+            subq.b  #1,genesis.vdp_busy
             rts
         }}
     }
@@ -194,15 +189,14 @@ txt.p8_cell:
     asmsub clear_screen() {
         ; -- an empty screen, the cursor at its top
         %asm {{
-            move.w  sr,-(sp)
-            ori.w   #$0700,sr
+            addq.b  #1,genesis.vdp_busy
             move.l  #$40000010,$c00004
             clr.w   $c00000
             move.l  #$40000003,$c00004
             move.w  #2047,d0
 .empty:     clr.w   $c00000
             dbra    d0,.empty
-            move.w  (sp)+,sr
+            subq.b  #1,genesis.vdp_busy
             clr.b   txt.top
             clr.b   txt.col
             clr.b   txt.row

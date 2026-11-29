@@ -11,7 +11,15 @@ p8_sys_startup {
     ; starts, then the exceptions and interrupts) and, at $100, the header that the
     ; machine and its emulators read.  p8c fills in the header's checksum and the
     ; ROM's last address when it has the file.
+    ;
+    ; They are a macro, which the compiler calls at the end of the program's
+    ; assembly, so that it sees what the program has defined:
+    ;   a macro p8_genesis_title that writes the game's name (dc.b "MY GAME", at
+    ;   most 48 characters): the header's two names, "P8P8 PROGRAM" without it;
+    ;   the symbol p8_genesis_save (the module genesissave): the cartridge has 8 KB
+    ;   of RAM that a battery keeps.
     %asm {{
+p8_genesis_header macro
     section .header,code
             dc.l    $00fffffe, prog8_program_start
             dc.l    p8_genesis_bus, p8_genesis_odd, p8_genesis_fault, p8_genesis_fault
@@ -25,29 +33,40 @@ p8_sys_startup {
             dc.l    p8_genesis_rte, p8_genesis_rte, p8_genesis_rte, p8_genesis_rte
             dc.l    p8_genesis_rte, p8_genesis_rte, p8_genesis_vblank, p8_genesis_rte
             ; the traps and what is not used
-            dc.l    p8_genesis_rte, p8_genesis_rte, p8_genesis_rte, p8_genesis_rte
-            dc.l    p8_genesis_rte, p8_genesis_rte, p8_genesis_rte, p8_genesis_rte
-            dc.l    p8_genesis_rte, p8_genesis_rte, p8_genesis_rte, p8_genesis_rte
-            dc.l    p8_genesis_rte, p8_genesis_rte, p8_genesis_rte, p8_genesis_rte
-            dc.l    p8_genesis_rte, p8_genesis_rte, p8_genesis_rte, p8_genesis_rte
-            dc.l    p8_genesis_rte, p8_genesis_rte, p8_genesis_rte, p8_genesis_rte
-            dc.l    p8_genesis_rte, p8_genesis_rte, p8_genesis_rte, p8_genesis_rte
-            dc.l    p8_genesis_rte, p8_genesis_rte, p8_genesis_rte, p8_genesis_rte
+            dcb.l   32,p8_genesis_rte
             ; the header
             dc.b    "SEGA GENESIS    "
             dc.b    "(C)P8P8 2026.NOV"
-            dc.b    "P8P8 PROGRAM                                    "      ; the name at home: 48 characters
-            dc.b    "P8P8 PROGRAM                                    "      ; the name abroad
+p8_genesis_name1:
+            ifmacrod p8_genesis_title
+            p8_genesis_title
+            else
+            dc.b    "P8P8 PROGRAM"
+            endif
+            dcb.b   48-(*-p8_genesis_name1),' '     ; the name at home: 48 characters
+p8_genesis_name2:
+            ifmacrod p8_genesis_title
+            p8_genesis_title
+            else
+            dc.b    "P8P8 PROGRAM"
+            endif
+            dcb.b   48-(*-p8_genesis_name2),' '     ; the name abroad
             dc.b    "GM 00000000-00"
             dc.w    0                       ; the checksum
             dc.b    "J               "      ; a controller of three buttons
             dc.l    0, $0001ffff            ; the ROM, from and to
             dc.l    $00ff0000, $00ffffff    ; the RAM
+            ifd     p8_genesis_save
+            dc.b    "RA", $f8, $20          ; RAM with a battery, a byte at every odd address
+            dc.l    $00200001, $00203fff
+            else
             dc.b    "            "          ; no RAM in the cartridge
+            endif
             dc.b    "            "          ; no modem
             dc.b    "                                        "
             dc.b    "JUE             "      ; for every region
     section .text,code
+            endm
 
 p8_genesis_rte:
             rte
@@ -72,13 +91,18 @@ p8_genesis_stop:
 .stay:      bra.s   .stay
 
             ; the vertical blank, 60 times a second (50 on a PAL machine): the count
-            ; of frames, the controllers, and the program's own routine when it has
-            ; named one (genesis.on_vblank)
+            ; of frames, the controllers, the list of sprites when it has changed, and
+            ; the program's own routine when it has named one (genesis.on_vblank)
 p8_genesis_vblank:
             movem.l d0-d1/a0-a1,-(sp)
             addq.l  #1,genesis.frames
             bsr     genesis.read_pads
-            move.l  genesis.vblank_hook,d0
+            tst.b   genesis.vdp_busy
+            bne.s   .none                   ; (the program is in the middle of writing to the chip)
+            tst.b   genesis.sprites_dirty
+            beq.s   .same
+            bsr     genesis.p8_sprites_send
+.same:      move.l  genesis.vblank_hook,d0
             beq.s   .none
             movem.l d2-d7/a2-a6,-(sp)
             movea.l d0,a0
@@ -180,6 +204,7 @@ p8_genesis_vblank:
             dbra    d2,.row
             not.w   d3
             bne.s   .pass
+            bsr     genesis.p8_sprites_reset
             ; the controllers' ports: the line that selects what they answer is an output
             moveq   #$40,d0
             move.b  d0,$a10009

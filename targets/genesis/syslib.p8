@@ -24,6 +24,532 @@ genesis {
     const uword VRAM_MAP_B   = $e000    ; layer B's map
     const uword FONT_TILE    = 1280
 
+    ; ---- writing to the picture chip ----
+    ; Its memory can be written at any time.  The chip takes an address and then the
+    ; words for it, and the vertical blank's own writes (the sprites, the program's
+    ; routine) must not come between the two: while vdp_busy is not 0 the vertical
+    ; blank leaves the chip alone.  The library's routines count it up and down; a
+    ; program that writes to the chip's ports itself does the same.
+    ubyte vdp_busy
+
+    const uword TILE_PRIORITY = $8000   ; a cell's or a sprite's bits above the tile's number:
+    const uword TILE_PALETTE  = $2000   ; in front; the palette (times 0 to 3);
+    const uword TILE_FLIP_V   = $1000   ; upside down; mirrored
+    const uword TILE_FLIP_H   = $0800
+    const ubyte LAYER_A = 0
+    const ubyte LAYER_B = 1
+
+    asmsub vram_copy(uword address @D0, long source @A0, uword words @D1) {
+        ; -- words from the program's memory into the picture chip's, from an address
+        ;    (in bytes, even) on
+        %asm {{
+            bsr.s   genesis.p8_write_command
+            subq.w  #1,d1
+            bcs.s   .none
+            addq.b  #1,genesis.vdp_busy
+            move.l  d0,$c00004
+.copy:      move.w  (a0)+,$c00000
+            dbra    d1,.copy
+            subq.b  #1,genesis.vdp_busy
+.none:      rts
+
+            ; d0.w = an address in the picture chip's memory  ->  d0.l = what the chip
+            ; is told to write there
+genesis.p8_write_command:
+            and.l   #$ffff,d0
+            lsl.l   #2,d0
+            lsr.w   #2,d0
+            swap    d0
+            or.l    #$40000000,d0
+            rts
+        }}
+    }
+
+    asmsub vram_fill(uword address @D0, uword value @D1, uword words @D2) {
+        ; -- the same word many times
+        %asm {{
+            bsr.s   genesis.p8_write_command
+            move.w  d2,a1
+            subq.w  #1,d2
+            bcs.s   .none
+            addq.b  #1,genesis.vdp_busy
+            move.l  d0,$c00004
+.fill:      move.w  d1,$c00000
+            dbra    d2,.fill
+            subq.b  #1,genesis.vdp_busy
+.none:      move.w  a1,d2
+            rts
+        }}
+    }
+
+    asmsub vram_read(uword address @D0) -> uword @D0 {
+        ; -- the word at an address of the picture chip's memory
+        %asm {{
+            bsr     genesis.p8_write_command
+            bclr    #30,d0
+            addq.b  #1,genesis.vdp_busy
+            move.l  d0,$c00004
+            moveq   #0,d0
+            move.w  $c00000,d0
+            subq.b  #1,genesis.vdp_busy
+            rts
+        }}
+    }
+
+    asmsub tiles(uword tile @D0, long source @A0, uword count @D1) {
+        ; -- the pictures of tiles (32 bytes each: eight rows of eight dots, four bits
+        ;    a dot) from the program's memory, from a tile's number on.  Tiles 0 to
+        ;    1279 are the program's; the layers' cells and the sprites share them.
+        %asm {{
+            lsl.w   #5,d0
+            lsl.w   #4,d1
+            bra     genesis.vram_copy
+        }}
+    }
+
+    asmsub palette(ubyte index @D0, long source @A0, ubyte count @D1) {
+        ; -- colours (words: %0000bbb0ggg0rrr0) from the program's memory, from a
+        ;    colour's number (0 to 63: four palettes of 16) on.  Colour 0 of a palette
+        ;    is "nothing here"; colour 0 of the first is the screen's background.
+        ;    Colours 15, 31, 47 and 63 are the text's.
+        %asm {{
+            and.w   #$ff,d1
+            subq.w  #1,d1
+            bcs.s   .none
+            bsr.s   genesis.p8_colour_command
+            addq.b  #1,genesis.vdp_busy
+            move.l  d0,$c00004
+.copy:      move.w  (a0)+,$c00000
+            dbra    d1,.copy
+            subq.b  #1,genesis.vdp_busy
+.none:      rts
+
+genesis.p8_colour_command:
+            and.l   #63,d0
+            add.w   d0,d0
+            swap    d0
+            or.l    #$c0000000,d0
+            rts
+        }}
+    }
+
+    asmsub color(ubyte index @D0, uword value @D1) {
+        ; -- one colour (0 to 63)
+        %asm {{
+            bsr.s   genesis.p8_colour_command
+            addq.b  #1,genesis.vdp_busy
+            move.l  d0,$c00004
+            move.w  d1,$c00000
+            subq.b  #1,genesis.vdp_busy
+            rts
+        }}
+    }
+
+    ; ---- the two layers ----
+    ; Each is a map of 64 by 32 cells, of which 40 by 28 are on the screen; a cell is
+    ; a word: the tile's number and the TILE_ bits.  Layer A is in front of layer B,
+    ; and the text is on layer A.
+
+    asmsub cell(ubyte layer @D0, ubyte column @D1, ubyte row @D2, uword tile @D3) {
+        ; -- a cell of a layer (LAYER_A or LAYER_B; columns 0 to 63, rows 0 to 31)
+        %asm {{
+            bsr.s   genesis.p8_cell_command
+            addq.b  #1,genesis.vdp_busy
+            move.l  d0,$c00004
+            move.w  d3,$c00000
+            subq.b  #1,genesis.vdp_busy
+            rts
+
+            ; d0 layer, d1 column, d2 row  ->  d0.l = what the chip is told to write
+            ; the cell
+genesis.p8_cell_command:
+            bsr.s   genesis.p8_cell_address
+            bra     genesis.p8_write_command
+genesis.p8_cell_address:
+            and.w   #1,d0
+            ror.w   #3,d0
+            add.w   #$c000,d0
+            and.w   #63,d1
+            add.w   d1,d1
+            add.w   d1,d0
+            moveq   #31,d1
+            and.w   d2,d1
+            lsl.w   #7,d1
+            add.w   d1,d0
+            rts
+        }}
+    }
+
+    asmsub cell_get(ubyte layer @D0, ubyte column @D1, ubyte row @D2) -> uword @D0 {
+        ; -- what is in a cell
+        %asm {{
+            bsr     genesis.p8_cell_command
+            bclr    #30,d0
+            addq.b  #1,genesis.vdp_busy
+            move.l  d0,$c00004
+            moveq   #0,d0
+            move.w  $c00000,d0
+            subq.b  #1,genesis.vdp_busy
+            rts
+        }}
+    }
+
+    asmsub cell_address(ubyte layer @D0, ubyte column @D1, ubyte row @D2) -> uword @D0 {
+        ; -- where a cell is in the picture chip's memory (for vram_copy and vram_fill)
+        %asm {{
+            bsr     genesis.p8_cell_address
+            and.l   #$ffff,d0
+            rts
+        }}
+    }
+
+    asmsub cells(ubyte layer @D0, ubyte column @D1, ubyte row @D2, long source @A0, uword count @D3) {
+        ; -- a row of cells from words in the program's memory, to the right from a place
+        %asm {{
+            bsr     genesis.p8_cell_command
+            move.w  d3,d1
+            subq.w  #1,d1
+            bcs.s   .none
+            addq.b  #1,genesis.vdp_busy
+            move.l  d0,$c00004
+.copy:      move.w  (a0)+,$c00000
+            dbra    d1,.copy
+            subq.b  #1,genesis.vdp_busy
+.none:      rts
+        }}
+    }
+
+    asmsub cells_down(ubyte layer @D0, ubyte column @D1, ubyte row @D2, long source @A0, uword count @D3) {
+        ; -- a column of cells from words in the program's memory, downwards from a place
+        %asm {{
+            bsr     genesis.p8_cell_command
+            move.w  d3,d1
+            subq.w  #1,d1
+            bcs.s   .none
+            addq.b  #1,genesis.vdp_busy
+            move.w  #$8f80,$c00004          ; (the address goes up by a row of the map)
+            move.l  d0,$c00004
+.copy:      move.w  (a0)+,$c00000
+            dbra    d1,.copy
+            move.w  #$8f02,$c00004
+            subq.b  #1,genesis.vdp_busy
+.none:      rts
+        }}
+    }
+
+    asmsub map_clear(ubyte layer @D0, uword tile @D1) {
+        ; -- all 64 by 32 cells of a layer (layer A: the text too)
+        %asm {{
+            and.w   #1,d0
+            ror.w   #3,d0
+            add.w   #$c000,d0
+            bsr     genesis.p8_write_command
+            addq.b  #1,genesis.vdp_busy
+            move.l  d0,$c00004
+            move.w  #2047,d0
+.fill:      move.w  d1,$c00000
+            dbra    d0,.fill
+            subq.b  #1,genesis.vdp_busy
+            rts
+        }}
+    }
+
+    asmsub scroll(ubyte layer @D0, word x @D1, word y @D2) {
+        ; -- the dot of a layer's map that is at the screen's top left corner (the map
+        ;    goes round at 512 and 256).  Layer A's vertical position is also what
+        ;    the text moves when it scrolls at the last line.
+        %asm {{
+            and.w   #1,d0
+            add.w   d0,d0
+            move.w  d0,a1
+            add.w   #$dc00,d0
+            bsr     genesis.p8_write_command
+            addq.b  #1,genesis.vdp_busy
+            move.l  d0,$c00004
+            move.w  d1,d0
+            neg.w   d0
+            move.w  d0,$c00000
+            move.w  a1,d0
+            swap    d0
+            clr.w   d0
+            or.l    #$40000010,d0
+            move.l  d0,$c00004
+            move.w  d2,$c00000
+            subq.b  #1,genesis.vdp_busy
+            rts
+        }}
+    }
+
+    asmsub screen_off() {
+        ; -- the picture is black from now on (the picture chip is faster to write then)
+        %asm {{
+            move.w  #$8134,$c00004
+            rts
+        }}
+    }
+
+    asmsub screen_on() {
+        %asm {{
+            move.w  #$8174,$c00004
+            rts
+        }}
+    }
+
+    ; ---- sprites ----
+    ; 80 of them, of one to four tiles wide and high (the tiles of a larger sprite
+    ; follow each other, a column after the other), at most 20 in a line of the
+    ; picture.  The library keeps the list in RAM and the vertical blank sends it when
+    ; it has changed.  x and y are the sprite's top left corner on the screen.
+
+    ubyte sprites_dirty
+
+    asmsub sprite(ubyte number @D0, word x @D1, word y @D2, uword tile @D3) {
+        ; -- a sprite's place and its tile (with the TILE_ bits)
+        %asm {{
+            bsr.s   genesis.p8_sprite
+            move.w  d3,4(a0)
+            bra.s   genesis.p8_sprite_place
+
+            ; d0 = a sprite's number  ->  a0 = its entry in the list
+genesis.p8_sprite:
+            and.w   #$ff,d0
+            cmp.w   #80,d0
+            bcs.s   .fine
+            moveq   #79,d0
+.fine:      lsl.w   #3,d0
+            lea     genesis.sprite_table,a0
+            adda.w  d0,a0
+            rts
+        }}
+    }
+
+    asmsub sprite_position(ubyte number @D0, word x @D1, word y @D2) {
+        %asm {{
+            bsr     genesis.p8_sprite
+genesis.p8_sprite_place:
+            move.w  d2,d0
+            add.w   #128,d0
+            and.w   #$3ff,d0
+            move.w  d0,(a0)
+            move.w  d1,d0
+            add.w   #128,d0
+            and.w   #$1ff,d0
+            bne.s   .shown
+            moveq   #1,d0                   ; (0 there hides the sprites behind this one in the line)
+.shown:     move.w  d0,6(a0)
+            move.b  #1,genesis.sprites_dirty
+            rts
+        }}
+    }
+
+    asmsub sprite_tile(ubyte number @D0, uword tile @D1) {
+        %asm {{
+            bsr     genesis.p8_sprite
+            move.w  d1,4(a0)
+            move.b  #1,genesis.sprites_dirty
+            rts
+        }}
+    }
+
+    asmsub sprite_size(ubyte number @D0, ubyte width @D1, ubyte height @D2) {
+        ; -- how many tiles wide and high (1 to 4 each)
+        %asm {{
+            bsr     genesis.p8_sprite
+            move.w  d1,d0
+            subq.w  #1,d0
+            and.w   #3,d0
+            lsl.w   #2,d0
+            move.w  d2,d1
+            subq.w  #1,d1
+            and.w   #3,d1
+            or.w    d1,d0
+            move.b  d0,2(a0)
+            move.b  #1,genesis.sprites_dirty
+            rts
+        }}
+    }
+
+    asmsub sprite_hide(ubyte number @D0) {
+        %asm {{
+            bsr     genesis.p8_sprite
+            clr.w   (a0)
+            move.b  #1,genesis.sprites_dirty
+            rts
+        }}
+    }
+
+    asmsub hide_sprites() {
+        ; -- none of the sprites is on the screen
+        %asm {{
+            lea     genesis.sprite_table,a0
+            moveq   #79,d0
+.hide:      clr.w   (a0)
+            addq.l  #8,a0
+            dbra    d0,.hide
+            move.b  #1,genesis.sprites_dirty
+            rts
+        }}
+    }
+
+    %asm {{
+            ; the list of sprites as the picture chip has it: for each its y, its size
+            ; and the number of the next one, its tile, its x
+    section .bss,bss
+            even
+genesis.sprite_table:
+            ds.b    640
+    section .text,code
+
+            ; the list starts new: each sprite is followed by the next, none is shown
+genesis.p8_sprites_reset:
+            lea     genesis.sprite_table,a0
+            moveq   #1,d0
+.link:      clr.l   (a0)
+            clr.l   4(a0)
+            move.b  d0,3(a0)
+            addq.l  #8,a0
+            addq.w  #1,d0
+            cmp.w   #80,d0
+            bne.s   .link
+            clr.l   (a0)
+            clr.l   4(a0)
+            move.b  #1,genesis.sprites_dirty
+            rts
+
+            ; the list goes to the picture chip (the vertical blank, when it has changed)
+genesis.p8_sprites_send:
+            clr.b   genesis.sprites_dirty
+            move.l  #$58000003,$c00004
+            lea     genesis.sprite_table,a0
+            move.w  #319,d0
+.send:      move.w  (a0)+,$c00000
+            dbra    d0,.send
+            rts
+    }}
+
+    ; ---- sound ----
+    ; The sound generator (PSG): three voices of square waves and one of noise.
+
+    sub tone(ubyte voice, uword hz, ubyte volume) {
+        ; -- a voice (0 to 2) plays a tone of so many Hz (from 110 up) at a volume of 0
+        ;    to 15, until it is told otherwise; volume 0 is silence
+        ubyte select = $80 | ((voice & 3) << 5)
+        uword period = 1023
+        if hz > 109
+            period = (111861 / (hz as long)) as uword
+        @(PSG) = select | (lsb(period) & 15)
+        @(PSG) = lsb(period >> 4) & 63
+        @(PSG) = select | $10 | (15 - (volume & 15))
+    }
+
+    sub noise(ubyte kind, ubyte volume) {
+        ; -- the noise voice: kind 0 to 2 a buzz (high, middle, low), 4 to 6 a hiss
+        ;    (high, middle, low); 3 and 7 take their pitch from voice 2
+        @(PSG) = $e0 | (kind & 7)
+        @(PSG) = $f0 | (15 - (volume & 15))
+    }
+
+    ; The FM chip (YM2612): six voices.  fm_tone() plays with a plain instrument that
+    ; the library sets up; genesis.fm() writes any of the chip's registers, for a
+    ; program that makes its own.
+
+    bool fm_ready
+
+    asmsub fm(ubyte part @D0, ubyte register @D1, ubyte value @D2) {
+        ; -- a register of the chip's first half (part 0: voices 0 to 2 and what is
+        ;    for all) or its second (part 1: voices 3 to 5)
+        %asm {{
+            lea     $a04000,a0
+            tst.b   d0
+            beq.s   .wait
+            addq.l  #2,a0
+.wait:      btst    #7,$a04000
+            bne.s   .wait
+            move.b  d1,(a0)
+.wait2:     btst    #7,$a04000
+            bne.s   .wait2
+            move.b  d2,1(a0)
+            rts
+        }}
+    }
+
+    sub fm_reset() {
+        ; -- all six voices silent, with the library's instrument: two operators, the
+        ;    first changing the pitch of the second a little
+        ubyte part
+        ubyte voice
+        fm(0, $22, 0)
+        fm(0, $27, 0)
+        fm(0, $2b, 0)
+        for part in 0 to 1 {
+            for voice in 0 to 2 {
+                fm(0, $28, voice + part * 4)
+                ubyte op
+                for op in 0 to 3 {
+                    ubyte at = voice + op * 4
+                    fm(part, $30 + at, $01)
+                    fm(part, $50 + at, $1f)
+                    fm(part, $60 + at, $05)
+                    fm(part, $70 + at, $02)
+                    fm(part, $80 + at, $17)
+                    fm(part, $90 + at, 0)
+                }
+                fm(part, $40 + voice, $30)      ; the first operator
+                fm(part, $44 + voice, $7f)      ; the third: silent
+                fm(part, $48 + voice, $10)      ; the second, which is heard
+                fm(part, $4c + voice, $7f)      ; the fourth: silent
+                fm(part, $b0 + voice, $04)
+                fm(part, $b4 + voice, $c0)
+            }
+        }
+        fm_ready = true
+    }
+
+    sub fm_tone(ubyte voice, uword hz, ubyte volume) {
+        ; -- an FM voice (0 to 5) strikes a tone of so many Hz at a volume of 0 to 15;
+        ;    it sounds until fm_off() and then dies away
+        if not fm_ready
+            fm_reset()
+        ubyte part = 0
+        if voice > 2 {
+            part = 1
+            voice -= 3
+        }
+        voice &= 3
+        ; the chip's number for a pitch: 11 bits and the octave
+        long number = (hz as long) * 5039 / 128
+        ubyte octave = 0
+        while number > 2047 {
+            number >>= 1
+            octave++
+        }
+        fm(0, $28, voice + part * 4)
+        fm(part, $48 + voice, (15 - (volume & 15)) * 4)
+        fm(part, $a4 + voice, (octave << 3) | (lsb(number >> 8) & 7))
+        fm(part, $a0 + voice, lsb(number))
+        fm(0, $28, $f0 | (voice + part * 4))
+    }
+
+    sub fm_off(ubyte voice) {
+        ; -- the voice is let go
+        if voice > 2
+            voice++
+        fm(0, $28, voice & 7)
+    }
+
+    sub sound_off() {
+        ; -- silence
+        @(PSG) = $9f
+        @(PSG) = $bf
+        @(PSG) = $df
+        @(PSG) = $ff
+        if fm_ready {
+            ubyte voice
+            for voice in 0 to 5
+                fm_off(voice)
+        }
+    }
+
     ; ---- time ----
     long frames                 ; counts the vertical blanks since the program started
     long vblank_hook            ; a routine of the program's for the vertical blank, or 0
@@ -65,6 +591,22 @@ genesis {
             move.w  genesis.pad2,d0
             rts
         }}
+    }
+
+    uword player1_buttons       ; what genesis.update_inputs() found: the buttons that are down,
+    uword player1_new_buttons   ; and those of them that were not down at the call before
+    uword player2_buttons
+    uword player2_new_buttons
+
+    sub update_inputs() {
+        ; -- once a frame: takes what the vertical blank read, and works out which
+        ;    buttons have been pressed since the last call
+        uword now = pad1
+        player1_new_buttons = now & ~player1_buttons
+        player1_buttons = now
+        now = pad2
+        player2_new_buttons = now & ~player2_buttons
+        player2_buttons = now
     }
 
     asmsub read_pads() {
