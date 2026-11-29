@@ -501,6 +501,29 @@ _done       rts
         }}
     }
 
+    ; ---- a routine of the program's in the vertical blank ----
+    const uword VBLANK_HOOK = $021c     ; its address (the high byte 0: none)
+
+    asmsub on_vblank(uword routine @AY) {
+        ; -- From now on the vertical blank's routine calls this one in every blank,
+        ;    after the sprites' list has gone to the chip and before the draw queue,
+        ;    the scroll positions and the text: snes.on_vblank(&main.blank).  0 ends
+        ;    it.  The routine may write to the chip's memory, and must return with
+        ;    8-bit registers.  It interrupts the program anywhere: it must leave the
+        ;    zero page's scratch cells and cx16.r0-r15 as they are (assembly that uses
+        ;    A, X, Y and its own variables does).  What it sends counts against the
+        ;    blank's time (some 6000 bytes by DMA, of which the library uses up to 5000).
+        %asm {{
+            pha
+            lda  #0
+            sta  snes.VBLANK_HOOK+1
+            pla
+            sta  snes.VBLANK_HOOK
+            sty  snes.VBLANK_HOOK+1
+            rts
+        }}
+    }
+
     ; ---- sprites ----
     ; 128 sprites.  A sprite is a tile of the sprites' own (0 to 511) at a place, small
     ; (8 by 8 pixels) or large (16 by 16: four tiles, the one named and its neighbours
@@ -1152,6 +1175,11 @@ _nmi        rep  #$30
             sta  $4306
             lda  #$01
             sta  $420b
+            ; the program's own routine for the blank (snes.on_vblank)
+            lda  snes.VBLANK_HOOK+1
+            beq  +
+            jsr  _hook
++
             ; the draw queue
             lda  snes.queue_busy
             beq  +
@@ -1248,6 +1276,7 @@ _qnext      rep  #$20
             bra  _queued
 
             .xl
+_hook       jmp  (snes.VBLANK_HOOK)
             ; the address of an entry, and how it goes on: A is $80 (after a word's
             ; second byte) or 0 (after its first), by 32 for an entry that goes down
 _qaddress   pha

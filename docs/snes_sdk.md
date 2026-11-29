@@ -213,6 +213,27 @@ red, green, blue, yellow, cyan, magenta, grey), `txt.rvs_on()` and
 `txt.getclr`.  Text is in front of everything and can be printed at any
 time; it scrolls at the last row.  The font is OSCII: ASCII codes.
 
+### 4.9 Sending something yourself in the blank
+
+```prog8
+    asmsub blank() {
+        %asm {{
+            ; writes to the chip's memory, a DMA of the program's own
+            rts
+        }}
+    }
+    ...
+    snes.on_vblank(&blank)      ; called in every vertical blank from now on
+    snes.on_vblank(0)           ; not any more
+```
+
+The routine is called after the sprites' list is sent and before the draw
+queue, wherever the program is: a frame whose work takes too long does not
+hold it up.  Write it in assembly with A, X, Y and its own variables (the
+zero page's scratch cells and `cx16.r0`-`r15` belong to what it
+interrupted), and return with 8-bit registers.  The library sends up to
+5000 bytes in a blank that has the time for about 6000.
+
 ## 5. Input
 
 ```prog8

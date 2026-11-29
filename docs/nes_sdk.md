@@ -352,6 +352,34 @@ Prog8's usual `txt` routines work: `txt.print`, `print_ub`, `print_uw`,
 - `txt.cls()` switches the picture off for a moment.
 - Printing goes through the draw queue, 16 characters per frame.
 
+### 4.8 Writing to the PPU yourself
+
+```prog8
+    asmsub blank() {
+        %asm {{
+            ; a list that the program made during the frame, to $2006 and $2007
+            rts
+        }}
+    }
+    ...
+    nes.on_vblank(&blank)       ; called in every vertical blank from now on
+    nes.on_vblank(0)            ; not any more
+```
+
+For a game that changes more of the background than the draw queue takes,
+or whose frame is sometimes longer than 29,780 cycles: the routine runs
+when the blank comes, wherever the program is, so a long frame costs its
+own time and not a whole extra frame.  It is called after the sprites'
+list is sent and before the draw queue.  Rules:
+
+- about 1600 cycles, less what the draw queue holds;
+- assembly with A, X, Y and its own variables: the zero page's scratch
+  cells and `cx16.r0`-`r15` belong to what it interrupted;
+- the library sets the scroll position, PPUCTRL and PPUMASK afterwards
+  (`nes.scroll_x`, `scroll_y`, `ctrl`, `mask`);
+- on `nesmmc1`: in the main program, calling nothing in a bank;
+- not called while the draw queue is being added to or `txt.clear()` runs.
+
 ## 5. Input
 
 Call `nes.update_inputs()` once per frame.
@@ -408,7 +436,8 @@ The same library and the same source, for a cartridge with the MMC1 chip.
 
 | Thing | Fact |
 |-------|------|
-| Variables | In the cartridge's RAM, 8 KB.  Not kept when the machine is switched off |
+| Variables | In the cartridge's RAM: 7,936 bytes |
+| Saved games | `nes.save`: 256 bytes at the RAM's end that are kept when the machine is off.  Nothing clears them: check a mark and a checksum |
 | Main program | The last bank, always at `$c000-$ffff`: 16 KB, the library included |
 | Banked window | One of the other 15 banks at a time is at `$8000-$bfff` |
 | Overlays | `%overlay 1` to `%overlay 15`: each is one bank, 16,368 bytes |
@@ -463,6 +492,13 @@ leveldata {
   main program do that.
 - A block that nothing refers to is left out: a block of data only needs
   `%option force_output`.
+
+Two options keep calls between a bank and the main program cheap (the
+compiler's `docs/OVERLAYS.md` has them in full): `%option overlay_data` in
+a block of a bank puts its arrays and strings there too, and
+`%option overlay_safe` in a block of the main program says that it uses
+no bank's data, so code in a bank calls it with a plain `jsr`.  A call
+that changes banks costs about 160 cycles there and back.
 
 ### 7.2 The draw queue and banks
 

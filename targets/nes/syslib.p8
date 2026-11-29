@@ -708,6 +708,37 @@ _read       ldy  #1
         }}
     }
 
+    ; ---- a routine of the program's in the vertical blank ----
+    const uword VBLANK_HOOK = $0126     ; its address (the high byte 0: none)
+
+    asmsub on_vblank(uword routine @AY) {
+        ; -- From now on the vertical blank's routine calls this one in every blank,
+        ;    after the sprites' list has gone to the PPU and before the draw queue:
+        ;    nes.on_vblank(&main.blank).  0 ends it.  The routine may write to the PPU;
+        ;    the library sets the scroll position, PPUCTRL and PPUMASK afterwards (from
+        ;    nes.scroll_x, scroll_y, ctrl and mask).  It has some 1600 cycles, less what
+        ;    the draw queue holds.  It interrupts the program anywhere: it must leave
+        ;    the zero page's scratch cells and cx16.r0-r15 as they are (assembly that
+        ;    uses A, X, Y and its own variables does), and on the nesmmc1 target it
+        ;    must be in the main program and call nothing in a bank.  It is not called
+        ;    in a blank in which the draw queue is being added to or txt.clear() runs.
+        %asm {{
+            pha
+            lda  #0
+            sta  nes.VBLANK_HOOK+1
+            pla
+            sta  nes.VBLANK_HOOK
+            sty  nes.VBLANK_HOOK+1
+            rts
+        }}
+    }
+
+    ; ---- (nesmmc1) the cartridge ----
+    ; The last page of the cartridge's RAM is not the variables': it keeps what is
+    ; written there when the machine is switched off (the header says "battery"), for
+    ; high scores and saved games.  Nothing clears it: a program checks what it finds.
+    &ubyte[256] save = $7f00
+
     &ubyte prg_bank_value = $033e      ; (nesmmc1) the overlay whose bank is in the window
 
     asmsub prg_bank(ubyte overlay @A) clobbers(A) {
@@ -1213,7 +1244,11 @@ _nmi        pha
             sta  $4014
             lda  nes.queue_busy
             bne  _done
-            bit  $2002
+            ; the program's own routine for the blank (nes.on_vblank), then the queue
+            lda  nes.VBLANK_HOOK+1
+            beq  +
+            jsr  _hook
++           bit  $2002
             ldx  #0
 _next       cpx  nes.queue_used
             bcs  _written
@@ -1291,6 +1326,7 @@ _done       pla
             pla
             rti
 _irq        rti
+_hook       jmp  (nes.VBLANK_HOOK)
 
 NMI_POINTER = $fe           ; two bytes of the zero page that are the vertical blank's
 _font
