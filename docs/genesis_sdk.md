@@ -311,9 +311,22 @@ them.  `genesis.frames` (a `long`) counts them since the start.
   are: `genesis.frames`).
 - A Prog8 subroutine is called with `jsr`, its first two arguments in `d0`
   and `d1` when they are bytes or words.
+- **Never `clr` a chip's register**, nor `add`, `or`, `bset` and their kind
+  on one.  The 68000 reads an operand before it clears or changes it, and
+  the picture chip does not answer a read of its data port (`$c00000`)
+  while it is set up for writing: the machine stops for good.  Write
+  `moveq #0,d0` and `move.w d0,$c00000`.  Most emulators let it pass;
+  BlastEm, an FPGA machine and the machine itself do not.  (The compiler's
+  own code writes a zero to an address or through a pointer as a `move`.)
 
 ## 10. When something goes wrong
 
+- **It runs in an emulator and shows nothing on the machine or on an FPGA**:
+  try it in BlastEm, which stops where the machine would and says why.
+  "Read from VDP data port while writes are configured" is a `clr` (or
+  another instruction that reads first) on `$c00000`: see section 9.
+  Programs built with p8p8 0.9.0 have that in the library's start and need
+  to be built again with a later one.
 - **The screen turns red and everything stops**: the 68000 refused
   something, most often a word or a long at an odd address (rule 2 in
   section 3).  In an emulator with a debugger the stack has the address.

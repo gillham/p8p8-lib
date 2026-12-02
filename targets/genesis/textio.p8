@@ -86,7 +86,8 @@ txt {
             move.w  d0,$c00000
             move.l  d1,$c00004
             moveq   #63,d1
-.empty:     clr.w   $c00000
+            moveq   #0,d0
+.empty:     move.w  d0,$c00000              ; (not clr: it reads the port first, which stops a real machine)
             dbra    d1,.empty
             subq.b  #1,genesis.vdp_busy
             rts
@@ -190,11 +191,12 @@ txt.p8_cell:
         ; -- an empty screen, the cursor at its top
         %asm {{
             addq.b  #1,genesis.vdp_busy
+            moveq   #0,d1
             move.l  #$40000010,$c00004
-            clr.w   $c00000
+            move.w  d1,$c00000              ; (not clr: it reads the port first, which stops a real machine)
             move.l  #$40000003,$c00004
             move.w  #2047,d0
-.empty:     clr.w   $c00000
+.empty:     move.w  d1,$c00000
             dbra    d0,.empty
             subq.b  #1,genesis.vdp_busy
             clr.b   txt.top

@@ -135,9 +135,12 @@ p8_genesis_vblank:
             move.b  #$bf,$c00011
             move.b  #$df,$c00011
             move.b  #$ff,$c00011
-            ; the RAM is zero, and the variables that have values get them from the ROM
+            ; the RAM is zero, all of it but its last four bytes (nothing is on the stack:
+            ; where this returns to is in a3; the last two bytes are where a program's
+            ; exit code and its echo go, which a test's emulator watches), and the
+            ; variables that have values get them from the ROM
             lea     $ff0000,a0
-            move.w  #($f000/4)-1,d0
+            move.w  #($fffc/4)-1,d0
 .clear:     clr.l   (a0)+
             dbra    d0,.clear
             lea     p8_data_rom,a0
@@ -159,20 +162,23 @@ p8_genesis_vblank:
             move.w  d0,(a1)
             add.w   #$0100,d0
             dbra    d1,.reg
-            ; its memory is empty
+            ; its memory is empty.  (Never "clr" on the data port: the 68000 reads an
+            ; operand before it clears it, and a read while the chip is set up for
+            ; writing stops a real machine for good.)
+            moveq   #0,d1
             move.l  #$40000000,(a1)
             move.w  #$7fff,d0
-.vram:      clr.w   (a0)
+.vram:      move.w  d1,(a0)
             dbra    d0,.vram
             move.l  #$40000010,(a1)         ; the vertical scroll positions
             moveq   #39,d0
-.vsram:     clr.w   (a0)
+.vsram:     move.w  d1,(a0)
             dbra    d0,.vsram
             ; the colours: all black, and the last colour of each of the four palettes
             ; is a colour of the text (white, yellow, light blue, green)
             move.l  #$c0000000,(a1)
             moveq   #63,d0
-.cram:      clr.w   (a0)
+.cram:      move.w  d1,(a0)
             dbra    d0,.cram
             move.l  #$c01e0000,(a1)
             move.w  #$0eee,(a0)
