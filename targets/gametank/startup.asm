@@ -64,8 +64,10 @@ prog8_program_entry         ; needed by rom_vectors section
     sta  gametank.VIA1DDRA
 
     ; set cart bank here before we try to use $8000-$bfff
+    ; (not by way of cartbank: what $01 holds after a reset is not a bank
+    ; that was set)
     lda  #$80
-    jsr  cartbank
+    jsr  cartbank.always
 
     ; jmp to start
     jmp  prog8_program_start
@@ -79,42 +81,41 @@ prog8_program_entry         ; needed by rom_vectors section
 
 cartbank	.block
 p8s_cartbank_value = $01        ; rombank @$01 (simulate C64/X16)
-; ubyte bank number passeed via A register
+; ubyte bank number passed via A register.  A, and the flags, are not kept;
+; X and Y are.
+;
+; The bank that is set already costs a compare.  Otherwise 8 bits go to
+; the cartridge's shift register, the highest first, each as two writes:
+; DATA with CLOCK low, then CLOCK high with DATA as it is (never both in
+; one write: the register takes DATA when CLOCK rises).  Then LATCH high,
+; and all three low.  About 170 cycles; no memory but p8s_cartbank_value.
+;
+; An interrupt handler must not come here: the main program may be half
+; way through, with p8s_cartbank_value set and the bank not there yet.
+	cmp  p8s_cartbank_value
+	beq  done
+always
 	sta  p8s_cartbank_value
-	sta  p8s_cartbank_pins
-	stz  p8s_cartbank_temp
-	stz  gametank.VIA1PA1
-        clc
-	rol  p8s_cartbank_pins
-	rol  p8s_cartbank_pins
-	rol  p8s_cartbank_pins
-	lda  #8
-	sta  p8s_cartbank_loopc
-p8_label_cartbank_loop
-	lda  p8s_cartbank_pins
-	sta  p8s_cartbank_temp
-	lda  #253
-	trb  p8s_cartbank_pins
-	lda  p8s_cartbank_pins
-	sta  gametank.VIA1PA1
-	ora  #1
-	sta  gametank.VIA1PA1
-	lda  p8s_cartbank_temp
-	sta  p8s_cartbank_pins
-	rol  p8s_cartbank_pins
-	dec  p8s_cartbank_loopc
-	bne  p8_label_cartbank_loop
-	lda  #4
+	phx
+	.rept 8
+	ldx  #0			; DATA, CLOCK low
+	asl  a			; the next bit
+	bcc  +
+	ldx  #2
++	stx  gametank.VIA1PA1
+	inx			; CLOCK high
+	stx  gametank.VIA1PA1
+	.endrept
+	lda  #4			; LATCH
 	sta  gametank.VIA1PA1
 	stz  gametank.VIA1PA1
+	plx
+done
 	rts
 ; variables
 	.section BSS_NOCLEAR
 	.send BSS_NOCLEAR
         .section BSS
-p8s_cartbank_loopc  .byte ?
-p8s_cartbank_pins   .byte ?
-p8s_cartbank_temp   .byte ?
         .send BSS
 	.bend
 

@@ -463,6 +463,17 @@ value = @(address)                  ; an address in $8000-$bfff
 gametank.pop_rom_bank()             ; and back
 ```
 
+A switch to the bank that is there already costs 12 cycles; any other
+about 170.  The routine (`cartbank`) knows the bank from its copy at `$01`,
+so:
+
+- never write `$01`;
+- do not switch banks in an interrupt handler: the main program may be half
+  way through a switch of its own;
+- a program that does change the RAM bank (rule 9 says not to) has another
+  `$01` there: in assembly, `jsr cartbank.always` with the bank in A sets
+  the bank without looking at the copy.
+
 ### 6.2 Putting data in a bank
 
 A module of its own, with `%overlay` in its first line: the bank number and

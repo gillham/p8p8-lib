@@ -114,7 +114,7 @@ asmsub kbdbuf_clear() {
 }
 
 gametank {
-%option force_output    ; "cartbank" sub should be asm instead?
+%option force_output
 
         ; GameTank hardware registers and state
         ;bool @shared blit_active = false          ; True when blitter is active. Completion IRQ sets false.
@@ -212,43 +212,6 @@ draw_queue_nmi = 0
         &uword  IRQ_VEC         = $FFFE     ; 6502 interrupt vector, end of cartridge ram
 
 ; ---- utilities -----
-    sub xcartbank(ubyte value) {
-        ubyte pins
-        ubyte temp
-
-        ; set data direction pins
-        gametank.VIA1DDRA |= %00000000
-
-        ; clear all pins
-        gametank.VIA1PA1  = %00000000
-
-        pins = value
-        sys.clear_carry()
-        rol(pins)   ; high-bit in carry
-        rol(pins)   ; high-bit in bit 0
-        rol(pins)   ; high-bit in bit 1 (data)
-
-        repeat 8 {
-            ; stash current value
-            temp = pins
-
-            ; mask data pin
-            pins &= %00000010
-            ; write data bit and set clock low
-            gametank.VIA1PA1  = pins
-            ; write data bit and set clock high
-            gametank.VIA1PA1  = pins | %00000001
-
-            ; restore
-            pins = temp
-            rol(pins)
-        }
-            ; set latch
-            gametank.VIA1PA1  = %00000100
-            ; reset latch
-            gametank.VIA1PA1  = %00000000
-    }
-
 ; cartridge banks 0-127 reserved for RAM on carts
 ; cartridge banks 128-255 are actual ROM cart banks
 ; this should be used for all banking of the "ROM"
@@ -392,9 +355,7 @@ inline asmsub numbanks() -> ubyte @A {
             lda  P8ZP_SCRATCH_REG
             pha
             lda  P8ZP_SCRATCH_B1
-            phx                         ; save X also (cartbank stores A to $01)
-            jsr  cartbank
-            plx                         ; restore after sub call
+            jsr  cartbank               ; (keeps X and Y)
             lda  P8ZP_SCRATCH_W2
             ldy  P8ZP_SCRATCH_W2+1
             plp
@@ -405,9 +366,7 @@ inline asmsub numbanks() -> ubyte @A {
             pla
             sta  P8ZP_SCRATCH_B1
             pla
-            phx                         ; save X also (cartbank stores A to $01)
-            jsr  cartbank
-            plx                         ; restore after sub call
+            jsr  cartbank               ; (keeps X and Y)
             lda  P8ZP_SCRATCH_B1
             pha
             lda  P8ZP_SCRATCH_W1
