@@ -31,8 +31,12 @@ mega65_tiles {
     const ubyte FLIP_X = $40                ; attr(): left and right exchanged
     const ubyte FLIP_Y = $80                ; top and bottom exchanged
 
-    ubyte columns
+    ubyte columns                           ; of the map (the picture's, without a map)
     ubyte rows
+    ubyte view                              ; the columns that are seen
+    uword base_x                            ; where the picture's corner is without scrolling
+    uword base_y
+    ubyte base_rows                         ; the rows the chip draws
     ubyte[50] row_lo                        ; where each row starts, from the first cell on
     ubyte[50] row_hi
     ubyte[12] saved                         ; the picture chip's registers as the KERNAL had them
@@ -40,15 +44,27 @@ mega65_tiles {
     ; Show a screen of columns by rows cells (40 or 80 columns, up to 25 rows), all of
     ; them blank.
     sub init(ubyte width, ubyte height) {
-        columns = width
-        rows = height
+        init_map(width, width, height)
+    }
+
+    ; The same with a map that is larger than the picture: width cells are seen (40 or
+    ; 80) of a map of map_width by map_height (up to 127 by 50, and 4096 cells in all),
+    ; and scroll() says which part.  cell(), attr(), text() and the others take the
+    ; map's columns and rows.
+    sub init_map(ubyte width, ubyte map_width, ubyte map_height) {
+        view = width
+        columns = map_width
+        rows = map_height
         uword start = 0
         ubyte i
         for i in 0 to 49 {
             row_lo[i] = lsb(start)
             row_hi[i] = msb(start)
-            start += width * $0002
+            start += map_width * $0002
         }
+        base_x = mkword(mega65.TEXTXPOSMSB & 15, mega65.TEXTXPOS)
+        base_y = mkword(mega65.TEXTYPOSMSB & 15, mega65.TEXTYPOS)
+        base_rows = mega65.DISPROWS
         saved[0] = c65.VIDMODE
         saved[1] = mega65.CHR16
         saved[2] = mega65.LINESTEPLSB
@@ -68,7 +84,7 @@ mega65_tiles {
         else
             c65.VIDMODE &= $7f
         mega65.CHR16 |= %00000101           ; two bytes a cell; full colour for characters from 256 on
-        mega65.LINESTEPLSB = width * 2
+        mega65.LINESTEPLSB = map_width * 2
         mega65.LINESTEPMSB = 0
         mega65.CHRCOUNT = width
         mega65.SCRNPTRLSB = lsb(lsw(SCREEN_ADDRESS))
@@ -79,8 +95,36 @@ mega65_tiles {
         mega65.COLPTRMSB = 0
     }
 
+    ; The picture's top left corner is at pixel x, y of the map (a cell is 8 by 8).
+    ; The map has to reach a cell beyond the picture to the right and below.
+    sub scroll(uword x, uword y) {
+        ubyte fine_x = lsb(x) & 7
+        ubyte fine_y = lsb(y) & 7
+        ubyte row = lsb(y >> 3)
+        uword offset = mkword(row_hi[row], row_lo[row]) + (x >> 3) * 2
+        uword screen = lsw(SCREEN_ADDRESS) + offset
+        uword text_x = base_x - fine_x * (if view > 40 1 else 2)
+        uword text_y = base_y - fine_y * 2
+        ; (at the frame's end, or the picture tears)
+        mega65.SCRNPTRLSB = lsb(screen)
+        mega65.SCRNPTRMSB = msb(screen)
+        mega65.COLPTRLSB = lsb(offset)
+        mega65.COLPTRMSB = msb(offset)
+        mega65.TEXTXPOS = lsb(text_x)
+        mega65.TEXTXPOSMSB = (mega65.TEXTXPOSMSB & $f0) | msb(text_x)
+        mega65.TEXTYPOS = lsb(text_y)
+        mega65.TEXTYPOSMSB = (mega65.TEXTYPOSMSB & $f0) | msb(text_y)
+        mega65.CHRCOUNT = if fine_x == 0 view else view + 1
+        mega65.DISPROWS = if fine_y == 0 base_rows else base_rows + 1
+    }
+
     ; Back to the screen the KERNAL writes.
     sub done() {
+        mega65.TEXTXPOS = lsb(base_x)
+        mega65.TEXTXPOSMSB = (mega65.TEXTXPOSMSB & $f0) | msb(base_x)
+        mega65.TEXTYPOS = lsb(base_y)
+        mega65.TEXTYPOSMSB = (mega65.TEXTYPOSMSB & $f0) | msb(base_y)
+        mega65.DISPROWS = base_rows
         mega65.CHR16 = saved[1]
         mega65.LINESTEPLSB = saved[2]
         mega65.LINESTEPMSB = saved[3]

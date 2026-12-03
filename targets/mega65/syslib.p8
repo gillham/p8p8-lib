@@ -948,6 +948,13 @@ _jmpfar_vec .word ?
         return true
     }
 
+    sub unlock() {
+        ; -- the MEGA65's own registers (from $d040 on) are switched on again: the
+        ;    KERNAL's disk routines may leave them off
+        KEY = $47
+        KEY = $53
+    }
+
     sub wait_frame() {
         ; -- wait until the picture chip has finished the frame it is showing
         ;    (needs no interrupt: the chip's own count of frames)

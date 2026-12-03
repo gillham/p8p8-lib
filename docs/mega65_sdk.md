@@ -7,10 +7,10 @@ NES, the SNES or the Genesis as easily as it does between those.
 
 **The target is a beginning.**  It has what a text program needs, memory
 beyond 64 KB, code in overlays, the frame interrupt, the DMA controller's
-jobs, colours, a screen of tiles, the sprites and the joysticks (section
-5).  It has no routines yet for sound or files on the SD card: sections 6 to
-9 show those, and how the others work underneath, done with the registers,
-and section 11 is the plan for the modules still to come.
+jobs, colours, a screen of tiles that scrolls, a picture of pixels with two
+pages, the sprites, the joysticks, the SIDs' voices and files from the SD
+card (section 5).  Sections 6 to 9 show how these work underneath, done with
+the registers, and section 11 is what is still to come.
 
 Every statement about the machine is marked by where it comes from:
 
@@ -200,6 +200,9 @@ those a second target that keeps the overlays in bank 4 is planned (section
 | `mega65_tiles` | section 5.4 |
 | `mega65_sprites` | section 5.5 |
 | `mega65_input` | section 5.6 |
+| `mega65_fb` | section 5.7 |
+| `mega65_audio` | section 5.8 |
+| `mega65_files` | section 5.9 |
 | `math`, `strings`, `conv`, `sorting`, `buffers`, `lists`, `bcd`, `compression`, `coroutines`, `petgfx` | as on the other machines |
 
 Not there: `floats`, `graphics`, `monogfx`, `sprites`, `psid` and every other
@@ -329,8 +332,24 @@ of text in two colours, a third tile in four cells with each of the four
 flips and its own colour, read back with `cell_get`; then `done` and the
 KERNAL's text.  With both code generators.
 
-Not there yet: scrolling, the 16 colour tiles of 16 pixels, layers (section
-6.6), tiles' own priority over sprites.
+**A map larger than the picture, and scrolling:**
+
+```prog8
+mega65_tiles.init_map(40, 60, 40)       ; 40 columns are seen of a map of 60 by 40 cells
+mega65_tiles.cell(59, 39, 5)            ; cell(), attr(), text() ... take the map's columns and rows
+mega65_tiles.scroll(83, 45)             ; the picture's corner is at pixel 83, 45 of the map
+```
+
+A map is up to 127 by 50 cells and 4096 cells in all, and reaches a cell
+beyond the picture to the right and below.  `scroll` moves the picture by
+whole cells with the screen's address and by pixels with its position;
+nothing is copied.  Call it at the frame's end (`mega65.on_vblank`, or after
+`mega65.wait_frame()`).  **run**: a 40 column picture on a 60 by 40 map at
+0, 0 and at 83, 45, seen in screenshots with the partial cells at all four
+edges; the registers read back.  Not tried: 80 columns.
+
+Not there yet: the 16 colour tiles of 16 pixels, layers (section 6.6),
+tiles' own priority over sprites.
 
 ### 5.5 Sprites (module `mega65_sprites`)
 
@@ -386,10 +405,108 @@ other keys, a joystick, a pad's extra buttons (in Xemu the paddle lines
 rest at 255, and the module takes a value below 128 for a pressed button:
 **open** on the machine).
 
+### 5.7 A picture of pixels (module `mega65_fb`)
+
+```prog8
+%import mega65_fb
+
+mega65_fb.init(40, 25)                      ; in characters: 320 by 200 pixels
+mega65_fb.clear(0)
+mega65_fb.box(10, 10, 100, 50, 33)          ; x, y, width, height, colour
+mega65_fb.pixel(61, 6, 32)
+mega65_fb.sheet($8040000, 64)               ; pictures in the attic RAM, 64 bytes a row
+mega65_fb.transparent(0)                    ; pixels of 0 are left out (opaque(): none are)
+mega65_fb.sprite(150, 90, 16, 16, 32, 0)    ; to x, y: 16 by 16 from 32, 0 of the sheet
+mega65_fb.flip_pages()                      ; show what was drawn; draw on the other page
+ubyte c = mega65_fb.pixel_get(150, 90)
+mega65_fb.done()
+```
+
+The machine has no such picture of its own: this one is a screen whose
+every cell has a full colour character to itself, numbered down the
+columns, so that the characters' memory is the picture (section 6.5 has the
+arithmetic; `mega65_fb.address(x, y)` gives a pixel's place).  There are two
+pages, in banks 4 and 5, as on the GameTank: drawing goes to the one that is
+not shown until `flip_pages`.  A picture smaller than 40 by 25 characters
+is in the middle of the screen.
+
+A sheet is a byte a pixel, row after row, at most 255 bytes a row, anywhere
+in memory; the rows a `sprite` reads lie inside one 64 KB bank.  A `sprite`
+is one DMA job for each column of its pixels, a `box` one for each column
+of characters it covers wholly and one for each pixel column at its sides.
+Nothing is clipped.  The cells are in bank 1 from `$12000`, where BASIC has
+its variables: they are gone when the program ends.
+
+**run**: boxes on and off character boundaries, a pixel, sprites with and
+without the transparent value from a sheet in the attic RAM, each read back
+pixel by pixel; the two pages; 320 by 200 and 128 by 128 seen in
+screenshots.  In Xemu 100 transparent sprites of 16 by 16 took 3 frames (4
+as 6502 code), 100 boxes of 16 by 16 took 2 to 3, and clearing the page ten
+times took one: some thirty sprites a frame as the routine is written (it
+builds every job in Prog8), before any work on its speed.  **open**: the
+same on the machine.
+
+**Enlarging.**  `mega65.CHRXSCL` enlarges across (**run**: 60 doubled the
+picture's width, 80 made it one and a half times).  `mega65.CHRYSCL` did
+nothing in Xemu: **open** on the machine.  A 128 by 128 picture doubled both
+ways would be 512 lines of the display, more than NTSC has; one and a half
+times (384 by 384) fits both.
+
+### 5.8 Sound (module `mega65_audio`)
+
+```prog8
+%import mega65_audio
+
+mega65_audio.init()
+mega65_audio.wave(0, mega65_audio.WAVE_TRIANGLE)        ; _SAW, _PULSE, _NOISE
+mega65_audio.pulse_width(1, 1024)
+mega65_audio.tone(0, mega65_audio.pitch(440), 12)       ; voice, pitch, volume 0 to 15
+mega65_audio.noise(5, 3000, 15)                         ; noise on the voice until its next tone()
+mega65_audio.off(0)
+mega65_audio.sound_off()
+mega65_audio.volume(1, 10)                              ; one SID's own volume
+
+mega65_audio.sample(0, $48000, 12000, 8000, 255, false) ; channel, address, bytes, a second, volume, again
+mega65_audio.sample_off(0)
+```
+
+Twelve voices: 0 to 2 are the first SID's, 3 to 5 the second's (both on the
+right), 6 to 8 and 9 to 11 the two on the left.  A game calls `tone` for a
+voice whenever its pitch or volume changes, as with `snes.tone`.  A SID's
+voice has no volume: the level its envelope holds stands for it, and since
+a SID lets that level fall but not rise, `tone` starts the note again when
+the volume goes up.
+
+**Nothing of this was heard.**  **run** only as far as: the routines run,
+the pitch's arithmetic and the registers' addresses are right, a sample
+channel takes its registers.  Xemu without a window does not move the
+sample channel and gives nothing of a SID back to read.  There is no
+player for music: a game brings its own and calls `tone` from it.
+
+### 5.9 Files (module `mega65_files`)
+
+```prog8
+%import mega65_files
+
+if mega65_files.load("tiles.bin", $8040000) ...     ; from the SD card into the attic RAM
+if mega65_files.load("level1.bin", $48000) ...      ; ... into chip RAM
+```
+
+The hypervisor loads a whole file of the SD card's current directory to an
+address; no disk image is needed.  **run** (with `xmega65 -hdosvirt
+-hdosdir`): 70000 bytes into the attic RAM, 200 into bank 4, false for a
+name that is not there.
+
+The hypervisor cannot make a file, so what a game saves goes through the
+KERNAL to a disk image: `diskio.save("scores", &table, 16)` and
+`diskio.load("scores", &table)`.  **run**: both, with a `.d81` in drive 8,
+and the MEGA65's registers were still switched on afterwards; rule 1 says
+they may not be, and `mega65.unlock()` switches them on again.
+
 ## 6. The picture, by hand
 
-What `mega65_tiles`, `mega65_palette` and `mega65_dma` do underneath (6.1,
-6.2, 6.5), and what has no module yet (sprites, scrolling, layers).  The
+What the modules of section 5 do underneath, and what has no module yet
+(layers, section 6.6).  The
 examples of 6.1 to 6.3 are one program that was **run**: a screen of two
 full colour tiles in three colours of its own, and a 16 colour sprite on it.
 
@@ -505,11 +622,14 @@ Eight sprites are few for a game.  More objects are characters: section 6.6.
 
 ### 6.4 Scrolling
 
-Not tried here.  The picture starts at `mega65.TEXTXPOS` and `TEXTYPOS` (in
-pixels of the display), the screen at any byte (`SCRNPTR`, `COLPTR`), and a
-row may have more cells than are seen (`CHRCOUNT`, `LINESTEP`).  A screen
-wider and higher than the picture then scrolls by a pixel with the two
-positions and by a cell with the two pointers, without copying anything.
+The picture starts at `mega65.TEXTXPOS` and `TEXTYPOS` (two units for a
+pixel of a 40 column picture), the screen at any byte (`SCRNPTR`, `COLPTR`),
+and a row may have more cells than are seen (`LINESTEP`).  A screen wider
+and higher than the picture then scrolls by a pixel with the two positions
+and by a cell with the two pointers, without copying anything; while the
+picture is between cells the chip draws one more column (`CHRCOUNT`) and one
+more row (`DISPROWS`).  `mega65_tiles.scroll` does this (**run**: section
+5.4).
 
 ### 6.5 Blitting with the DMA controller
 
@@ -734,19 +854,19 @@ Named after what the other consoles' libraries have, so that a game's
 machine layer for the MEGA65 reads like its others.  In the order that
 makes each next one testable:
 
-| Module | Routines | Like |
+| What | | Like |
 |---|---|---|
-| `mega65_tiles`, more | `scroll(x, y)` over a map wider and higher than the picture; the 16 colour tiles; a copy of the map in main memory for a game that reads it back often | `snes.cell`, `snes.map_changed`, `nes` draw queue |
-| `mega65_sprites`, more | software sprites in the rows (section 6.6) behind the same routines | `gametank_sprites`, `snes` sprites |
-| `mega65_audio` | SID voices as `tone`, `noise`, `sound_off`; `sample(channel, address, length, rate, volume)`; a tick routine for music | `snes.tone`, `gametank_audio`, `gametank_music` |
-| `mega65_files` | `load(name, address)`, `load_attic`, `open`/`read`/`close`, `save(name, address, length)` by the hypervisor | `gametank` banks, `snessave`, `gametank_persist` |
-| a framebuffer | 320 by 200 (or 160 by 100, enlarged by the picture chip) of full colour characters laid out in columns, with `blit`, `blit_transparent`, `box`, two pages and `flip_pages`, on `mega65_dma`'s lists | `gametank.BLIT_*`, `gametank_draw` |
-| tests | a suite that runs picture programs in xmega65 and compares screenshots, as `make gfxcmp` does for the X16 | |
+| `mega65_tiles`, more | the 16 colour tiles of 16 pixels; a copy of the map in main memory for a game that reads it back often; 80 columns scrolled | `snes.cell`, `snes.map_changed` |
+| software sprites | objects as cells in the rows (section 6.6), behind `mega65_sprites`' routines | `gametank_sprites`, `snes` sprites |
+| `mega65_fb`, faster and more | the jobs of a `sprite` built in assembly from a list kept ready; lines; clipping; text; a page enlarged up and down | `gametank_draw`, `gametank_text` |
+| `mega65_audio`, heard | the SIDs and the sample channels tried on the machine; a player for music | `gametank_music` |
+| `mega65_files`, more | a file read piece by piece (`open`, `read`, `close`); a directory | |
+| tests with pictures | the screenshots of this document were looked at by hand: a suite that compares them needs Xemu with a window | `make gfxcmp` |
 
-Done, of the first plan (section 5): the frame and the register names in
-`syslib`, `mega65_dma`, `mega65_palette`, `mega65_tiles` with its text,
-`mega65_sprites`, `mega65_input`, and a `textio` that follows the KERNAL's
-screens.
+Done (section 5): the frame and the register names in `syslib`, a `textio`
+that follows the KERNAL's screens, `mega65_dma`, `mega65_palette`,
+`mega65_tiles` with text and scrolling, `mega65_sprites`, `mega65_input`,
+`mega65_fb`, `mega65_audio`, `mega65_files`.
 
 Things to decide:
 
@@ -792,14 +912,16 @@ MEGA65:
 |---|---|
 | `target_platform` | `mega65_tiles.init(40, 25)`, `mega65.on_vblank`: the X16's 40 columns, not the 30 of the NES and the SNES, so the arena and every table are the X16's |
 | `video_platform` | `mega65_tiles`: the arena as full colour or 16 colour tiles from a map in main memory, changed cells sent each frame; drones and shots are cells, as on the other machines; blasts as sprites or as a second layer in the rows; `mega65_palette` for `tint` and `flash` |
-| `audio_platform`, `music_platform` | `mega65_audio`: the effects are short tones and noise, which three SID voices do as the SNES' waves do; the music on a second SID |
+| `audio_platform`, `music_platform` | `mega65_audio`: the SNES version's eight voices as they are (`snes.tone` and `snes.noise` become `mega65_audio.tone` and `noise`, `snes.wave` becomes `wave`), on eight of the twelve |
 | `input_platform` | `mega65_input`: a joystick has one button, the game wants three and start: the keys, and a pad's extra buttons where there are any |
-| `storage_platform` | `mega65_files.save` for the scores |
+| `storage_platform` | `diskio.save` and `diskio.load` for the scores (section 5.9) |
 | `screens_platform` | `mega65_tiles.text` |
 
 The game fits in main memory without overlays (the SNES version is 32 KB),
 and nothing in it needs the attic RAM.  The picture's side of it is there
-now, and input; sound and the scores' file are what it still waits for.
+now, with input, sound and the scores' file: what the port needs is its
+own five modules.  Sound is the part to listen to first: nothing of
+`mega65_audio` was heard (section 5.8).
 
 ### 11.2 Space Man GT
 
@@ -822,13 +944,16 @@ What decides whether it is fast enough is the number of jobs: a rectangle
 of w by h pixels is w jobs, one for each column of pixels (section 6.5),
 about 20 bytes of list each and the time to read it beside the copying.
 Thirty objects of 16 by 16 are some 500 jobs and 8 KB copied: little against
-400 KB a frame, if a job's own cost is small.  **open**: that cost, which
-nothing here measured.  **open**: how
+400 KB a frame, if a job's own cost is small.  In Xemu a hundred such
+sprites took three frames with `mega65_fb` as it is (section 5.7), most of
+it the building of the jobs; **open**: the same on the machine.  **open**: how
 fast a job reads the attic RAM; if it is much slower than chip RAM, the
 sheets in use go to bank 5 first.
 
-This wants the framebuffer module on top of `mega65_dma`'s lists, which
-Rail Gunner does not.
+This is `mega65_fb` (section 5.7): `sheet`, `transparent`, `sprite`, `box`
+and `flip_pages` are the GameTank's `DRAW_SPRITE`, box mode and
+`flip_pages`.  Its sheets want rows of at most 255 bytes (the GameTank's
+are 128 or 256), and the picture's enlargement up and down is open.
 
 ## 12. What was not right in the target, and what still is not
 
