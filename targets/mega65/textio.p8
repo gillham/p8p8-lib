@@ -1,10 +1,17 @@
-; Prog8 definitions for the Text I/O and Screen routines for the Commodore-64
+; Prog8 definitions for the Text I/O and Screen routines for the MEGA65
 ; All routines work with Screencode character encoding, except `print`, `chrout` and `input_chars`,
 ; these work with PETSCII encoding instead.
+;
+; The screen is the KERNAL's: 40 or 80 columns, 25 or 50 rows (ESC 4, ESC 8 and ESC 5
+; by chrout), one byte a cell.  The routines that read and write cells themselves take
+; where the screen is and how long a row is from the picture chip at every call, so they
+; are right in each of the modes; the colours are written in the colour RAM at $ff80000,
+; all of it, with the 45GS02's 32-bit pointers.
 
 %import syslib
 %import conv
 %import shared_cbm_textio_functions
+%import farmem
 
 txt {
 
@@ -80,67 +87,42 @@ asmsub get_cursor() -> ubyte @X, ubyte @Y {
 }
 
 
-asmsub  fill_screen (ubyte character @ A, ubyte color @ Y) clobbers(A)  {
+sub screen_address() -> long {
+    ; -- where the picture chip reads the characters (SCRNPTR)
+    return mklong(@($d063) & 15, @($d062), @($d061), @($d060))
+}
+
+sub color_address() -> long {
+    ; -- where the picture chip reads the colours: COLPTR, in the colour RAM
+    return $ff80000 + mkword(@($d065), @($d064))
+}
+
+sub columns() -> ubyte {
+    ; -- the bytes of one row of the screen (LINESTEP)
+    return @($d058)
+}
+
+sub rows() -> ubyte {
+    ; -- the rows of the screen: 50 when the picture chip shows 400 lines
+    if @($d031) & 8 != 0
+        return 50
+    return 25
+}
+
+sub fill_screen (ubyte character, ubyte charcolor) {
 	; ---- fill the character screen with the given fill character and character color.
-	;      (assumes screen and color matrix are at their default addresses)
-
-	%asm {{
-		pha
-		tya
-		jsr  clear_screencolors
-		pla
-		jsr  clear_screenchars
-		rts
-        }}
-
+	clear_screencolors(charcolor)
+	clear_screenchars(character)
 }
 
-asmsub  clear_screenchars (ubyte character @ A) clobbers(Y)  {
+sub clear_screenchars (ubyte character) {
 	; ---- clear the character screen with the given fill character (leaves colors)
-	;      (assumes screen matrix is at the default address)
-	%asm {{
-		ldy  #250
--		sta  cbm.Screen+250*0-1,y
-		sta  cbm.Screen+250*1-1,y
-		sta  cbm.Screen+250*2-1,y
-		sta  cbm.Screen+250*3-1,y
-		sta  cbm.Screen+250*4-1,y
-		sta  cbm.Screen+250*5-1,y
-		sta  cbm.Screen+250*6-1,y
-		sta  cbm.Screen+250*7-1,y
-		dey
-		bne  -
-		rts
-        }}
+	farmem.fill(screen_address(), columns() as uword * rows(), character)
 }
 
-asmsub  clear_screencolors (ubyte color @ A) clobbers(Y)  {
+sub clear_screencolors (ubyte charcolor) {
 	; ---- clear the character screen colors with the given color (leaves characters).
-	;      (assumes color matrix is at the default address)
-	%asm {{
-                pha
-                ; enable cram2k
-                lda  c65.CRAM2K
-                ora  #%00000001
-                sta  c65.CRAM2K
-                pla
-		ldy  #250
--		sta  cbm.Colors+250*0-1,y
-		sta  cbm.Colors+250*1-1,y
-		sta  cbm.Colors+250*2-1,y
-		sta  cbm.Colors+250*3-1,y
-		sta  cbm.Colors+250*4-1,y
-		sta  cbm.Colors+250*5-1,y
-		sta  cbm.Colors+250*6-1,y
-		sta  cbm.Colors+250*7-1,y
-		dey
-		bne  -
-                ; disable cram2k
-                lda  c65.CRAM2K
-                and  #%11111110
-                sta  c65.CRAM2K
-		rts
-        }}
+	farmem.fill(color_address(), columns() as uword * rows(), charcolor)
 }
 
 sub color (ubyte txtcol) {
@@ -157,143 +139,117 @@ sub uppercase() {
     c64.VMCSB &= ~2
 }
 
-asmsub  scroll_left  (bool alsocolors @ Pc) clobbers(A, X, Y)  {
+sub scroll_left (bool alsocolors) {
 	; ---- scroll the whole screen 1 character to the left
 	;      contents of the rightmost column are unchanged, you should clear/refill this yourself
-	;      Carry flag determines if screen color data must be scrolled too
-
-	%asm {{
-		bcc _scroll_screen
-
-+               ; scroll the screen and the color memory
-		ldx  #0
-		ldy  #38
--
-        .for row=0, row<=24, row+=1
-            lda  cbm.Screen + 40*row + 1,x
-            sta  cbm.Screen + 40*row + 0,x
-            lda  cbm.Colors + 40*row + 1,x
-            sta  cbm.Colors + 40*row + 0,x
-        .next
-		inx
-		dey
-		bpl  -
-		rts
-
-_scroll_screen  ; scroll only the screen memory
-		ldx  #0
-		ldy  #38
--
-        .for row=0, row<=24, row+=1
-            lda  cbm.Screen + 40*row + 1,x
-            sta  cbm.Screen + 40*row + 0,x
-        .next
-		inx
-		dey
-		bpl  -
-
-		rts
-	}}
+	;      alsocolors: the screen color data is scrolled too
+	scroll_rows(screen_address(), 1, 0)
+	if alsocolors
+	    scroll_rows(color_address(), 1, 0)
 }
 
-asmsub  scroll_right  (bool alsocolors @ Pc) clobbers(A,X)  {
+sub scroll_right (bool alsocolors) {
 	; ---- scroll the whole screen 1 character to the right
 	;      contents of the leftmost column are unchanged, you should clear/refill this yourself
-	;      Carry flag determines if screen color data must be scrolled too
-	%asm {{
-		bcc  _scroll_screen
-
-+               ; scroll the screen and the color memory
-		ldx  #38
--
-        .for row=0, row<=24, row+=1
-            lda  cbm.Screen + 40*row + 0,x
-            sta  cbm.Screen + 40*row + 1,x
-            lda  cbm.Colors + 40*row + 0,x
-            sta  cbm.Colors + 40*row + 1,x
-        .next
-		dex
-		bpl  -
-		rts
-
-_scroll_screen  ; scroll only the screen memory
-		ldx  #38
--
-        .for row=0, row<=24, row+=1
-            lda  cbm.Screen + 40*row + 0,x
-            sta  cbm.Screen + 40*row + 1,x
-        .next
-		dex
-		bpl  -
-
-		rts
-	}}
+	;      alsocolors: the screen color data is scrolled too
+	scroll_rows(screen_address(), 0, 1)
+	if alsocolors
+	    scroll_rows(color_address(), 0, 1)
 }
 
-asmsub  scroll_up  (bool alsocolors @ Pc) clobbers(A,X)  {
+sub scroll_rows(long where, ubyte source, ubyte target) {
+    ; (every row by itself, one column along)
+    ubyte width = columns()
+    repeat rows() {
+        farmem.copy(where + source, where + target, width - 1)
+        where += width
+    }
+}
+
+sub scroll_up (bool alsocolors) {
 	; ---- scroll the whole screen 1 character up
 	;      contents of the bottom row are unchanged, you should refill/clear this yourself
-	;      Carry flag determines if screen color data must be scrolled too
+	;      alsocolors: the screen color data is scrolled too
+	uword width = columns()
+	uword count = width * (rows() - 1)
+	long where = screen_address()
+	farmem.copy(where + width, where, count)
+	if alsocolors {
+	    where = color_address()
+	    farmem.copy(where + width, where, count)
+	}
+}
+
+sub scroll_down (bool alsocolors) {
+	; ---- scroll the whole screen 1 character down
+	;      contents of the top row are unchanged, you should refill/clear this yourself
+	;      alsocolors: the screen color data is scrolled too
+	uword width = columns()
+	uword count = width * (rows() - 1)
+	long where = screen_address()
+	farmem.copy(where, where + width, count)
+	if alsocolors {
+	    where = color_address()
+	    farmem.copy(where, where + width, count)
+	}
+}
+
+asmsub  p8_cell  (ubyte col @X, ubyte row @Y) clobbers(A, Y)  {
+	; (the cell's place: its distance from the start of the screen in _offset, and a
+	;  32-bit pointer to its character in the four bytes at P8ZP_SCRATCH_W1)
 	%asm {{
-		bcc  _scroll_screen
-
-+               ; scroll the screen and the color memory
-		ldx #39
--
-        .for row=1, row<=24, row+=1
-            lda  cbm.Screen + 40*row,x
-            sta  cbm.Screen + 40*(row-1),x
-            lda  cbm.Colors + 40*row,x
-            sta  cbm.Colors + 40*(row-1),x
-        .next
-		dex
-		bpl  -
+		.cerror P8ZP_SCRATCH_W2 != P8ZP_SCRATCH_W1+2, "the two scratch words must be one after the other"
+		stx  _offset
+		lda  #0
+		sta  _offset+1
+		cpy  #0
+		beq  +
+-		lda  _offset
+		clc
+		adc  $d058          ; LINESTEP: the bytes of a row
+		sta  _offset
+		lda  _offset+1
+		adc  $d059
+		sta  _offset+1
+		dey
+		bne  -
++		lda  _offset
+		clc
+		adc  $d060          ; SCRNPTR
+		sta  P8ZP_SCRATCH_W1
+		lda  _offset+1
+		adc  $d061
+		sta  P8ZP_SCRATCH_W1+1
+		lda  $d062
+		adc  #0
+		sta  P8ZP_SCRATCH_W1+2
+		lda  $d063
+		and  #15
+		adc  #0
+		sta  P8ZP_SCRATCH_W1+3
 		rts
-
-_scroll_screen  ; scroll only the screen memory
-		ldx #39
--
-        .for row=1, row<=24, row+=1
-            lda  cbm.Screen + 40*row,x
-            sta  cbm.Screen + 40*(row-1),x
-        .next
-		dex
-		bpl  -
-
-		rts
+		.section BSS
+_offset	.word  ?
+		.send BSS
+		; !notreached!
 	}}
 }
 
-asmsub  scroll_down  (bool alsocolors @ Pc) clobbers(A,X)  {
-	; ---- scroll the whole screen 1 character down
-	;      contents of the top row are unchanged, you should refill/clear this yourself
-	;      Carry flag determines if screen color data must be scrolled too
+asmsub  p8_colorcell  () clobbers(A)  {
+	; (the 32-bit pointer to the colour of the cell p8_cell was called for)
 	%asm {{
-		bcc  _scroll_screen
-
-+               ; scroll the screen and the color memory
-		ldx #39
--
-        .for row=23, row>=0, row-=1
-            lda  cbm.Colors + 40*row,x
-            sta  cbm.Colors + 40*(row+1),x
-            lda  cbm.Screen + 40*row,x
-            sta  cbm.Screen + 40*(row+1),x
-        .next
-		dex
-		bpl  -
-		rts
-
-_scroll_screen  ; scroll only the screen memory
-		ldx #39
--
-        .for row=23, row>=0, row-=1
-            lda  cbm.Screen + 40*row,x
-            sta  cbm.Screen + 40*(row+1),x
-        .next
-		dex
-		bpl  -
-
+		lda  txt.p8_cell._offset
+		clc
+		adc  $d064          ; COLPTR
+		sta  P8ZP_SCRATCH_W1
+		lda  txt.p8_cell._offset+1
+		adc  $d065
+		sta  P8ZP_SCRATCH_W1+1
+		lda  #$f8
+		adc  #0
+		sta  P8ZP_SCRATCH_W1+2
+		lda  #$0f
+		sta  P8ZP_SCRATCH_W1+3
 		rts
 	}}
 }
@@ -301,57 +257,28 @@ _scroll_screen  ; scroll only the screen memory
 asmsub  setchr  (ubyte col @X, ubyte row @Y, ubyte character @A) clobbers(A, Y)  {
 	; ---- sets the character in the screen matrix at the given position
 	%asm {{
+		.cpu "45gs02"
 		pha
-                lda  c65.VIDMODE     ; load VIC register
-                and  #%10000000         ; Look only at the H640 40/80 flag
-                beq +
-                tya
-                asl  a
-                tay
-+		tya
-		asl  a
-		tay
-		lda  _screenrows+1,y
-		sta  P8ZP_SCRATCH_W1+1
-		txa
-		clc
-		adc  _screenrows,y
-		sta  P8ZP_SCRATCH_W1
-		bcc  +
-		inc  P8ZP_SCRATCH_W1+1
-+		pla
-        ldy  #0
-		sta  (P8ZP_SCRATCH_W1),y
+		jsr  txt.p8_cell
+		pla
+		ldz  #0
+		sta  [P8ZP_SCRATCH_W1],z
+		.cpu "default"
 		rts
-
-_screenrows	.word  cbm.Screen + range(0, 2000, 40)
-        ; !notreached!
 	}}
 }
 
 asmsub  getchr  (ubyte col @A, ubyte row @Y) clobbers(Y) -> ubyte @ A {
 	; ---- get the character in the screen matrix at the given location
 	%asm  {{
-		pha
-                lda  c65.VIDMODE     ; load VIC register
-                and  #%10000000         ; Look only at the H640 40/80 flag
-                beq +
-                tya
-                asl  a
-                tay
-+		tya
-		asl  a
-		tay
-		lda  setchr._screenrows+1,y
-		sta  P8ZP_SCRATCH_W1+1
-		pla
-		clc
-		adc  setchr._screenrows,y
-		sta  P8ZP_SCRATCH_W1
-		bcc  +
-		inc  P8ZP_SCRATCH_W1+1
-+		ldy  #0
-		lda  (P8ZP_SCRATCH_W1),y
+		.cpu "45gs02"
+		phx
+		tax
+		jsr  txt.p8_cell
+		plx
+		ldz  #0
+		lda  [P8ZP_SCRATCH_W1],z
+		.cpu "default"
 		rts
 	}}
 }
@@ -359,75 +286,30 @@ asmsub  getchr  (ubyte col @A, ubyte row @Y) clobbers(Y) -> ubyte @ A {
 asmsub  setclr  (ubyte col @X, ubyte row @Y, ubyte color @A) clobbers(A, Y)  {
 	; ---- set the color in A on the screen matrix at the given position
 	%asm {{
+		.cpu "45gs02"
 		pha
-                ; enable cram2k
-                lda  c65.CRAM2K
-                ora  #%00000001
-                sta  c65.CRAM2K
-                lda  c65.VIDMODE     ; load VIC register
-                and  #%10000000         ; Look only at the H640 40/80 flag
-                beq +
-                tya
-                asl  a
-                tay
-+		tya
-		asl  a
-		tay
-		lda  _colorrows+1,y
-		sta  P8ZP_SCRATCH_W1+1
-		txa
-		clc
-		adc  _colorrows,y
-		sta  P8ZP_SCRATCH_W1
-		bcc  +
-		inc  P8ZP_SCRATCH_W1+1
-+		pla
-		ldy  #0
-		sta  (P8ZP_SCRATCH_W1),y
-                ; disable cram2k
-                lda  c65.CRAM2K
-                and  #%11111110
-                sta  c65.CRAM2K
+		jsr  txt.p8_cell
+		jsr  txt.p8_colorcell
+		pla
+		ldz  #0
+		sta  [P8ZP_SCRATCH_W1],z
+		.cpu "default"
 		rts
-
-_colorrows	.word  cbm.Colors + range(0, 2000, 40)
-        ; !notreached!
 	}}
 }
 
 asmsub  getclr  (ubyte col @A, ubyte row @Y) clobbers(Y) -> ubyte @ A {
 	; ---- get the color in the screen color matrix at the given location
 	%asm  {{
-		pha
-                ; enable cram2k
-                lda  c65.CRAM2K
-                ora  #%00000001
-                sta  c65.CRAM2K
-                lda  c65.VIDMODE     ; load VIC register
-                and  #%10000000         ; Look only at the H640 40/80 flag
-                beq +
-                tya
-                asl  a
-                tay
-+		tya
-		asl  a
-		tay
-		lda  setclr._colorrows+1,y
-		sta  P8ZP_SCRATCH_W1+1
-		pla
-		clc
-		adc  setclr._colorrows,y
-		sta  P8ZP_SCRATCH_W1
-		bcc  +
-		inc  P8ZP_SCRATCH_W1+1
-+		ldy  #0
-        lda  (P8ZP_SCRATCH_W1),y
-                pha
-                ; disable cram2k
-                lda  c65.CRAM2K
-                and  #%11111110
-                sta  c65.CRAM2K
-                pla
+		.cpu "45gs02"
+		phx
+		tax
+		jsr  txt.p8_cell
+		jsr  txt.p8_colorcell
+		plx
+		ldz  #0
+		lda  [P8ZP_SCRATCH_W1],z
+		.cpu "default"
 		rts
 	}}
 }
@@ -435,42 +317,17 @@ asmsub  getclr  (ubyte col @A, ubyte row @Y) clobbers(Y) -> ubyte @ A {
 sub  setcc  (ubyte col, ubyte row, ubyte character, ubyte charcolor)  {
 	; ---- set char+color at the given position on the screen
 	%asm {{
-_charptr = P8ZP_SCRATCH_W1
-_colorptr = P8ZP_SCRATCH_W2
-		lda  row
-		asl  a
-		tay
-                lda  c65.VIDMODE     ; load VIC register
-                and  #%10000000         ; Look only at the H640 40/80 flag
-                beq  +
-                tya
-                asl  a
-                tay
-+		lda  setchr._screenrows+1,y
-		sta  _charptr+1
-		adc  #$d0
-		sta  _colorptr+1
-		lda  setchr._screenrows,y
-		clc
-		adc  col
-		sta  _charptr
-		sta  _colorptr
-		bcc  +
-		inc  _charptr+1
-		inc  _colorptr+1
-+		lda  character
-		ldy  #0
-		sta  (_charptr),y
-                ; enable cram2k
-                lda  c65.CRAM2K
-                ora  #%00000001
-                sta  c65.CRAM2K
+		.cpu "45gs02"
+		ldx  col
+		ldy  row
+		jsr  txt.p8_cell
+		ldz  #0
+		lda  character
+		sta  [P8ZP_SCRATCH_W1],z
+		jsr  txt.p8_colorcell
 		lda  charcolor
-		sta  (_colorptr),y
-                ; disable cram2k
-                lda  c65.CRAM2K
-                and  #%11111110
-                sta  c65.CRAM2K
+		sta  [P8ZP_SCRATCH_W1],z
+		.cpu "default"
 		rts
 	}}
 }
@@ -484,9 +341,12 @@ asmsub  plot  (ubyte col @ Y, ubyte row @ X) {
 
 asmsub width() clobbers(X,Y) -> ubyte @A {
     ; -- returns the text screen width (number of columns)
+    ;    (the MEGA65's KERNAL gives one less than the number, here and in height)
     %asm {{
         jsr  cbm.SCREEN
         txa
+        clc
+        adc  #1
         rts
     }}
 }
@@ -496,6 +356,8 @@ asmsub height() clobbers(X, Y) -> ubyte @A {
     %asm {{
         jsr  cbm.SCREEN
         tya
+        clc
+        adc  #1
         rts
     }}
 }
@@ -503,7 +365,10 @@ asmsub height() clobbers(X, Y) -> ubyte @A {
 asmsub size() clobbers(A) -> ubyte @X, ubyte @Y {
     ; -- returns the text screen width in X and height in Y (number of columns and rows)
     %asm {{
-        jmp  cbm.SCREEN
+        jsr  cbm.SCREEN
+        inx
+        iny
+        rts
     }}
 }
 
