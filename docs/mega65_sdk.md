@@ -1,0 +1,671 @@
+# MEGA65 game development in Prog8: SDK reference
+
+What p8p8's `mega65` target gives a program today, how to reach the rest of
+the machine by hand until the library has routines for it, and the list of
+what is still to be added before a game moves over from the GameTank, the
+NES, the SNES or the Genesis as easily as it does between those.
+
+**The target is a beginning.**  It has what a text program needs, memory
+beyond 64 KB, and code in overlays.  It has no routines yet for tiles,
+sprites, colours, joysticks, sound or files on the SD card: sections 5 to 9
+show each of them done with the registers, and section 11 is the plan for
+the modules.
+
+Every statement about the machine is marked by where it comes from:
+
+- **run**: a program in this document was built with `p8c -target mega65` and
+  run in xmega65 (Xemu), and did what is said.  Nothing here has run on a
+  MEGA65 itself.
+- no mark: from the MEGA65 Book or the core's register list (section 13),
+  not tried here.
+- **open**: the sources disagree or say nothing; try it before relying on it.
+
+## 1. The machine in one page
+
+| | |
+|---|---|
+| CPU | 45GS02 at 40.5 MHz: a 65CE02 (Z register, base page, 16-bit stack pointer, long branches) with a 32-bit Q register made of A, X, Y, Z.  p8c writes its `long` arithmetic with the Q instructions and multiplies and divides with the machine's arithmetic unit; `-cpu 6502` writes plain 6502 code |
+| Address space | 28 bits.  A program sees 64 KB of it at a time, and reaches the rest with far addresses (section 4) |
+| Chip RAM | 384 KB, `$0000000-$005ffff` (banks 0 to 5).  Banks 2 and 3 hold the ROM (write protected RAM).  The picture and the sound can only come from chip RAM |
+| Attic RAM | 8 MB at `$8000000`, on the MEGA65 and in Xemu (not on the Nexys boards).  Slower, and not visible to the picture or the sound: a store, to copy from |
+| Colour RAM | 32 KB at `$ff80000`; its first 2 KB are also at `$d800` |
+| Picture | 320 or 640 by 200 or 400; 40 or 80 columns of characters, or any number up to 1024 in a row |
+| Characters | the C64's, or full colour: 8 by 8 pixels of 256 colours (64 bytes), or 16 by 8 of 16 colours.  8192 of them, anywhere in the first 512 KB; each cell can be flipped both ways |
+| Layers | as many as fit in a raster line: a row of cells can go back and draw over itself (the raster rewrite buffer), which also makes any number of software sprites |
+| Sprites | 8, each up to 64 pixels wide of 2 colours or 16 wide of 16 colours, and up to 255 high |
+| Colours | 256 of 16 million (8 bits each of red, green, blue), in four palettes: one each for the characters, the sprites and the alternate characters |
+| DMA | copies 20 MB a second and fills 40 MB a second anywhere in the 28 bits, with a transparent value, steps of fractions (scaling) and line drawing: about 400 KB copied in a frame |
+| Sound | four SIDs; four channels that play samples of 8 or 16 bits from chip RAM by themselves; a mixer |
+| Arithmetic | 32 by 32 bit multiplication in one cycle, division in 20 |
+| Controllers | two joystick ports (one button; two more on pads that have them), the keyboard with a queue of typed characters |
+| Storage | the SD card (files loaded to any address by the hypervisor), disk images and the floppy drive through the KERNAL |
+| Frame | 50 or 60 a second (PAL or NTSC, the user's choice) |
+
+## 2. A program
+
+### 2.1 Skeleton
+
+```prog8
+%import textio
+%zeropage basicsafe
+
+main {
+    sub start() {
+        txt.print("hello from the mega65\n")
+    }
+}
+```
+
+The program is a `.prg` that loads at `$2001` and starts with `RUN` from
+BASIC 65.  Before `start` the library switches the registers of the VIC-IV on
+(the "MEGA65 personality": `$47`, `$53` into `$d02f`), maps the KERNAL at
+`$e000`, makes `$d000-$dfff` the I/O registers and turns the function keys'
+texts off.  At the end the program returns to BASIC; if it used zero page
+that BASIC needs (`%zeropage` other than `basicsafe`) it resets the machine
+instead.
+
+A game never returns: it ends `start` with its `repeat { }`.
+
+### 2.2 Build and run
+
+```
+p8c -target mega65 game.p8
+xmega65 -prg game.prg                                   # in a window
+xmega65 -prg game.prg -hdosvirt -hdosdir assets         # the directory "assets" is the SD card
+xmega65 -headless -sleepless -besure -prg t.prg -prgexit -dumpscreen t.txt
+```
+
+The last line is for tests: no window, full speed, and when the program is
+back at `READY.` Xemu ends and writes the text screen to a file (**run**:
+`make emucmp65` runs p8p8's test programs this way).  A program that does
+not end is stopped with `kill -TERM`, and Xemu then still writes
+`-dumpscreen`, `-dumpmem` (the 384 KB of chip RAM) and, when it has a window,
+`-screenshot` (**run**).  `-videostd 0` is PAL, `1` NTSC.
+
+On the machine: copy the `.prg` (and the data files) to the SD card, or send
+it with `m65 -F -r game.prg` over the serial adapter.
+
+### 2.3 Space
+
+| | |
+|---|---|
+| The program and its variables | `$2001` to `$bfff`: 40 KB.  With overlays (section 4.3) it ends below `$a000` |
+| Variables in the zero page | `%zeropage basicsafe`: 13 bytes; `kernalsafe`: about 120; `full`: about 230 (then neither BASIC nor the KERNAL's interrupt may run) |
+| `$1600-$1eff` | free in bank 0 by the KERNAL's promise: a place for tables that must sit at a fixed, aligned address (sections 6.3 and 9.1) |
+| `$1fe0-$1fff` | the virtual registers `cx16.r0` to `cx16.r15` |
+| `$c000-$cfff` | free RAM, as long as the program does not map the ROM there |
+| Banks 4 and 5 | 128 KB of chip RAM that only BASIC's graphics use: for characters, screens, sprites and samples (section 4) |
+| Bank 1 | `$12000-$1f6ff` is free; the DOS has the first 8 KB, and the colour RAM shows through at `$1f800` |
+| Attic RAM | 8 MB at `$8000000` |
+
+## 3. Rules
+
+1. **Disk access by the KERNAL switches the VIC-IV's registers off.**  After
+   every `diskio` call or KERNAL `LOAD`, write `$47` and `$53` to `$d02f`
+   again before touching a register above `$d030`.
+2. **The base page register must be 0 and `$e000` must be the KERNAL
+   whenever a KERNAL routine runs**, its interrupt included.  The library
+   leaves both as they are.
+3. **Z is 0.**  The code p8c writes takes Z for 0 except inside one
+   instruction's own sequence, and BASIC and the KERNAL want it 0 when the
+   program returns.  Assembly of the program's own that uses Z ends with
+   `ldz #0`.
+4. **No `nop` before an instruction with `(zp),z`**: `$ea` in front of it
+   makes it take a 32-bit pointer.  After a hypervisor call the Book writes
+   `clv` for this reason.
+5. **`map` holds every interrupt off until `eom`**, the NMI too, and `eom`
+   lets them in even if they were off before.  Neither the mapping nor B nor
+   Z is saved when an interrupt comes: a handler that changes one puts it
+   back.
+6. **The VIC-II's registers move the VIC-IV's** ("hot registers"): a write to
+   `$d011`, `$d016`, `$d018`, `$d031` or the bank bits of `$dd00` sets the
+   borders, the screen's address and size, the character address and the
+   sprite pointers' address again from the C64's meaning of them.  A program
+   that sets those itself first clears bit 7 of `$d05d`.
+7. **40 MHz is on when a program starts from BASIC 65** (**run**:
+   `mega65.get_speed()` gives 40).  A program started another way calls
+   `mega65.speed(40)`.  The sample channels need it.
+8. **The list of sprite pointers is at an address that is a multiple of
+   16** (**run**: at another address the sprites show something else).
+9. **A DMA copy stops the CPU and every interrupt until it is done.**  A
+   raster interrupt that must not be late wants copies of a few thousand
+   bytes, not one of 200 KB.
+10. **`@(...)` of a far address is several instructions and a zero page
+    pointer** (about 20 cycles); a loop over far memory is for setting
+    things up.  In a frame, move far memory with `farmem.copy` (the DMA
+    controller) or map it in.
+
+## 4. Memory beyond 64 KB
+
+### 4.1 Far addresses
+
+An address of more than 16 bits is written as it is, and is a `long`:
+
+```prog8
+&ubyte border = $ffd3020            ; a register by its 28-bit address
+const long TILES = $40000           ; bank 4
+@(TILES + 64) = 17                  ; poke
+ubyte b = @($8000000 + offset)      ; peek, from the attic RAM
+```
+
+p8c writes these with the CPU's 32-bit pointers (`lda [zp],z`), which do not
+depend on what is mapped.  **run**: all the examples below use them.
+
+### 4.2 Copying and filling (module `farmem`)
+
+```prog8
+%import farmem
+
+farmem.copy(source, target, count)      ; long, long, uword: the blocks may overlap
+farmem.fill(target, count, value)       ; long, uword, ubyte
+```
+
+One job of the DMA controller each: up to 65535 bytes, staying inside one
+64 KB bank.  **run**: 16 bytes from the program to `$8000000` and back.
+
+`farmem.run(command, source, target, count)` is the job itself; a program
+that wants an option the two routines do not give (the transparent value,
+steps, a chain of jobs) writes its own list, as in section 6.5.
+
+### 4.3 Code in overlays
+
+A block with `%overlay n` has its code kept beyond 64 KB (from `$40000`) and
+runs in the window `$a000-$bfff`, brought in by DMA when it is called; up to
+16 overlays.  The program's file of overlays (`name.non`) is read from drive
+8 at the first call.  The compiler's `docs/DESIGN.md` has the mechanism;
+`tests/overlay/` has programs.
+
+**Overlays begin at `$40000`**, so a program with overlays keeps its own
+data in bank 5 or the attic RAM.
+
+## 5. What the library has
+
+| Module | What |
+|---|---|
+| `syslib` (always there) | `sys.waitvsync`, `sys.wait`, `sys.memcopy`, `sys.memset`, `sys.set_irq`, `sys.set_rasterirq`, `sys.exit` and the rest of `sys`; the KERNAL's routines in `cbm`; the registers by name in `c64`, `c65` and `mega65`; `mega65.speed(1, 3 or 40)`, `mega65.get_speed()` |
+| `textio` | `txt.print` and its family, through the KERNAL: it follows the screen as it is.  The routines that write the screen's memory themselves (`txt.setchr`, `setclr`, `setcc`, `getchr`, the `scroll_` four, `fill_screen`) count 40 columns of one byte from `$0800`: they are right in 40 column mode only (section 12) |
+| `diskio` | files on drive 8 and up through the KERNAL: a disk image mounted from the SD card, or a drive |
+| `farmem` | section 4.2 |
+| `math`, `strings`, `conv`, `sorting`, `buffers`, `lists`, `bcd`, `compression`, `coroutines`, `petgfx` | as on the other machines |
+
+Not there: `floats`, `graphics`, `monogfx`, `sprites`, `psid` and every other
+module that is the C64's or the X16's own.
+
+`mega65` names the VIC-IV's registers (`$d048-$d07c`), the keyboard and port
+registers (`$d609-$d629`), the SD card's, the mixer's and the Ethernet
+controller's.  It does not name the DMA controller (`$d700-$d705`), the
+sample channels (`$d711-$d75f`), the arithmetic unit (`$d768-$d77f`) or the
+hypervisor's (`$d640`): the examples write those as numbers.
+
+## 6. The picture, by hand
+
+The examples of 6.1 to 6.3 are one program that was **run**: a screen of two
+full colour tiles in three colours of its own, and a 16 colour sprite on it.
+
+### 6.1 A screen of full colour tiles
+
+A full colour character is 64 bytes, a pixel each, row after row; character
+number n is at address n * 64, whatever the character address says.  Tiles
+at `$40000` are the characters from `$1000`.  A cell is two bytes of screen
+RAM and two of colour RAM.
+
+```prog8
+const long TILES = $40000       ; tile n is character $1000 + n
+const long SCREEN = $50000
+const long COLOURS = $ff80000
+
+; tile 1: 64 pixels of colour 18
+farmem.fill(TILES + 64, 64, 18)
+
+; a cell: the character number's low byte, then its high bits
+long cell = SCREEN + (row as uword) * 80 + column * 2
+@(cell) = 1
+@(cell + 1) = $10
+farmem.fill(COLOURS, 4000, 0)           ; no flips, colour 0
+
+mega65.SDBDRWDMSB &= $7f                ; rule 6: the VIC-II's registers leave these alone
+c65.VIDMODE &= $7f                      ; 40 columns
+mega65.CHR16 |= %00000101               ; two bytes a cell; full colour for characters from 256
+mega65.LINESTEPLSB = 80                 ; bytes from one row to the next
+mega65.LINESTEPMSB = 0
+mega65.CHRCOUNT = 40                    ; cells in a row
+mega65.SCRNPTRLSB = 0                   ; the screen is at $50000
+mega65.SCRNPTRMSB = 0
+mega65.SCRNPTRBNK = 5
+mega65.SCRNPTRMB &= $f0
+mega65.COLPTRLSB = 0                    ; the colours from the start of the colour RAM
+mega65.COLPTRMSB = 0
+```
+
+The two bytes of a cell and the two of its colours:
+
+| Byte | Bits | |
+|---|---|---|
+| screen 0 | 7-0 | character number, low |
+| screen 1 | 4-0 | character number, high (8192 characters) |
+| screen 1 | 7-5 | pixels to leave off at the right |
+| colour 0 | 7, 6 | flipped top to bottom, left to right |
+| colour 0 | 5 | the pixels are amounts of the colour (needs bit 7 of `$d054`) |
+| colour 0 | 4 | 0; 1 makes the cell a jump (section 6.6) |
+| colour 0 | 3 | 1: 16 pixels wide in 16 colours (two pixels a byte) |
+| colour 1 | 3-0 | the colour for pixels of `$ff` (or of `$f` in 16 colours); in 16 colours, bits 7-4 choose which sixteen |
+
+A pixel of 0 shows the background colour (`$d021`).  Characters below 256
+stay the ordinary ones while bit 1 of `$d054` is 0, so the KERNAL's text and
+tiles can share a screen as long as the text is written as two bytes a cell
+too (`txt.print` does not do that: section 12).
+
+### 6.2 Colours
+
+A colour is a byte of red at `$d100 + n`, green at `$d200 + n` and blue at
+`$d300 + n`, each **with its two halves swapped**:
+
+```prog8
+sub setcolour(ubyte n, ubyte r, ubyte g, ubyte b) {
+    @($d100 + n) = (r << 4) | (r >> 4)
+    @($d200 + n) = (g << 4) | (g >> 4)
+    @($d300 + n) = (b << 4) | (b >> 4)
+}
+```
+
+There are four palettes.  `$d070` says which one the three registers show
+(bits 7-6), which the characters use (5-4), the sprites (3-2) and the
+alternate characters (1-0).  When a program starts it is `$ff`: all palette
+3, which holds the system's colours in 0 to 31 (**run**).  The simplest
+arrangement keeps that and takes 32 to 255 for the game; a program that
+wants the sprites to have 256 colours of their own gives them another
+palette.
+
+### 6.3 Sprites
+
+The eight sprites keep the C64's registers (`c64.SP0X`, `c64.SPENA`,
+`c64.MSIGX` ...).  The VIC-IV adds, a bit for each sprite:
+
+| Register | |
+|---|---|
+| `mega65.SPR16EN` | 16 colours: a pixel is half a byte, of colour (sprite number * 16 + the value) |
+| `mega65.SPRX64EN` | 64 bits in a row instead of 24: 16 pixels in 16 colours, 64 in 2 |
+| `mega65.SPRHGTEN`, `mega65.SPRHGHT` | this sprite is as high as `SPRHGHT` says (one height for all that have the bit) |
+| `mega65.SPRPTRADRLSB`, `MSB`, `mega65.SPRPTRBNK` | where the list of pointers is; with bit 7 of `SPRPTRBNK` a pointer is two bytes, and the data is at pointer * 64 anywhere in chip RAM |
+| `c64.SP0COL` ... | in 16 colours: the value that is transparent |
+| `mega65.SPRXSMSBS`, `mega65.SPRYMSBS` | more bits of X and Y |
+
+```prog8
+; a sprite of 16 colours, 16 by 16, its data at $41000: 8 bytes a row
+const uword LIST = $1600                ; rule 8: a multiple of 16
+pokew(LIST, $41000 / 64)
+mega65.SPRPTRADRLSB = lsb(LIST)
+mega65.SPRPTRADRMSB = msb(LIST)
+mega65.SPRPTRBNK = $80                  ; bank 0, pointers of two bytes
+mega65.SPR16EN = 1
+mega65.SPRX64EN = 1
+mega65.SPRHGHT = 16
+mega65.SPRHGTEN = 1
+c64.SP0X = 120
+c64.SP0Y = 120
+c64.SP0COL = 0                          ; value 0 is transparent
+c64.SPENA = 1
+```
+
+Sprite 0's sixteen colours are colours 0 to 15 of the sprites' palette,
+sprite 1's are 16 to 31, and so on.
+
+Eight sprites are few for a game.  More objects are characters: section 6.6.
+
+### 6.4 Scrolling
+
+Not tried here.  The picture starts at `mega65.TEXTXPOS` and `TEXTYPOS` (in
+pixels of the display), the screen at any byte (`SCRNPTR`, `COLPTR`), and a
+row may have more cells than are seen (`CHRCOUNT`, `LINESTEP`).  A screen
+wider and higher than the picture then scrolls by a pixel with the two
+positions and by a cell with the two pointers, without copying anything.
+
+### 6.5 Blitting with the DMA controller
+
+A job is a list of bytes in memory; writing the list's address starts it.
+This one copies 16 bytes and leaves out those that are 0 (**run**: with `$07`
+the zeros are left out, with `$06` they are copied; the core's register list
+has the two the other way round, the Book and the core itself have it so):
+
+```prog8
+ubyte[17] job
+
+job[0] = $0b            ; the list is in the form of 12 bytes
+job[1] = $86            ; the value that is not copied:
+job[2] = 0
+job[3] = $07            ; leave that value out
+job[4] = $00            ; no more options
+job[5] = 0              ; copy
+job[6] = 16             ; count, low and high
+job[7] = 0
+job[8] = lsb(src)       ; from: address, then the bank
+job[9] = msb(src)
+job[10] = 0
+job[11] = lsb(dst)      ; to
+job[12] = msb(dst)
+job[13] = 0
+job[14] = 0
+job[15] = 0
+job[16] = 0
+uword where = &job
+@($d702) = 0
+@($d704) = 0
+@($d701) = msb(where)
+@($d705) = lsb(where)   ; this one starts it
+```
+
+More options, each before the `$00`: `$80 mb` and `$81 mb` name the megabyte
+of the source and of the target (`$80` for the attic RAM); `$82`, `$83` the
+source's step in 256ths and in whole bytes, `$84`, `$85` the target's (a
+source step below 1 enlarges); command 3 fills with the byte given as the
+source's low address; bit 2 of the command says another job follows.  Bit 4
+of a bank byte holds that address still, bit 6 counts it down.  Copying and
+filling are all there is: mixing and swapping are not built.
+
+**A picture to blit into.**  Full colour characters laid out so that the
+pixels are one piece of memory make a frame buffer: with the cells of a
+*column* numbered one after the other, a column of the picture is 8 bytes
+wide and every row below is the next 8 bytes.  A target step of 8 bytes
+(`$85, 8`) then writes down a column of pixels, and a rectangle is one job
+for each column of pixels, chained, or one for each row of pixels of a
+character column.  A whole 320 by 200 picture is 64000 bytes: a sixth of what
+the controller copies in a frame.
+
+### 6.6 Layers and software sprites: a row that draws over itself
+
+Not tried here.  A cell with bit 4 of its first colour byte set draws
+nothing: it moves the place where the next cells are drawn to the X in its
+screen bytes (10 bits).  With bit 7 of that colour byte the cells after it
+leave what is already there where their pixels are 0.  A row is then a
+list: the background's cells, a jump back to X, an object's cells, another
+jump, and so on, closed by a jump to the right edge and one more character.
+`CHRCOUNT` is the length of the longest list.  Between rows an object is
+placed by an offset of 0 to 7 pixel rows in the jump (screen byte 1, bits
+7-5) and drawn in two rows of cells.
+
+What limits it is the time of a raster line: Dan Sanderson measured 11
+layers of 20 cells of 16 colours each on the machine (12 in Xemu) before
+lines went missing, and more with the picture's lines drawn twice (`$d051`
+bit 6).  16 colour characters cost less than full colour ones.
+
+## 7. Input, by hand
+
+**Joysticks.**  `c64.CIA1PRA` (`$dc00`) is port 2 and `c64.CIA1PRB`
+(`$dc01`) port 1; bits 0 to 4 are up, down, left, right and fire, 0 when
+pressed (**run**: `$1f` with nothing pressed).  In the MEGA65's own mode
+port 1 does not disturb the keyboard any more.
+
+```prog8
+ubyte pad = c64.CIA1PRA ^ $ff           ; port 2: 1 = pressed
+if pad & %00010000 != 0
+    fire()
+```
+
+A pad's second and third button pull a paddle line up: `mega65.POTAX`,
+`POTAY` (`$d620`, `$d621`: one port), `POTBX`, `POTBY` (the other) read near
+255 while one is pressed.  **open**: which line is which button, and the
+value to compare with.
+
+**Keyboard.**  `mega65.ASCIIKEY` (`$d610`) is the next typed character in
+ASCII, 0 when there is none; writing anything to it takes that one off the
+queue.  `mega65.PETSCIIKEY` (`$d619`) is the same in PETSCII.
+`mega65.MEGAKEY` (`$d611`) has the modifier keys as they are now: shift
+(bits 0 and 1), control (2), MEGA (3), ALT (4).  `cbm.GETIN` works as well.
+
+## 8. Sound, by hand
+
+**SIDs.**  Four: `$d400` and `$d420` on the right, `$d440` and `$d460` on
+the left, each with the C64's registers (`c64.FREQLO1` ... are the first
+one's).  Bits 0 to 3 of `mega65.SIDMODE` (`$d63c`) make each a 6581 (0) or an
+8580 (1).
+
+**Samples.**  Four channels at `$d720`, `$d730`, `$d740`, `$d750`; the first
+two sound on the left, the others on the right.  A channel plays from chip
+RAM by itself, taking cycles from the CPU as it needs them.
+
+| Offset | |
+|---|---|
+| 0 | bit 7 on, bit 6 repeat, bits 1-0 the form: `%10` 8 bits, `%11` 16 bits |
+| 1-3 | where a repeat starts again (24 bits) |
+| 4-6 | speed: samples a second * 16777216 / 40500000 (8000 Hz is 3314) |
+| 7-8 | where it ends: 16 bits, so in the bank where it began |
+| 9 | volume |
+| 10-12 | where it is now: write this to say where it starts |
+
+`$d711` bit 7 turns the channels on.  Order: start of repeat, end, start,
+speed, volume, then offset 0.  The CPU must be at 40 MHz.
+
+Tried only as far as this: in Xemu without a window the channel started and
+then stood still, and nothing was listened to.  **open**: whether bit 5 of
+offset 0 means signed or unsigned samples (the two register lists disagree).
+
+**Mixer.**  `mega65.MIXREGSEL`, `MIXREGDATA` (`$d6f4`, `$d6f5`) set how much
+of each source reaches each output; a game needs it only to change the
+balance.
+
+## 9. Files, by hand
+
+### 9.1 From the SD card, to any address
+
+The hypervisor loads a whole file anywhere, the attic RAM included.  A call
+is the function number in A written to `$d640`, then `clv`; carry set says
+it worked.  The name is ASCII, ends with 0, and begins at the start of a
+page below `$7e00`.
+
+**run** (with `xmega65 -hdosvirt -hdosdir`): a file of 70000 bytes into the
+attic RAM, its first and last byte read back; a name that is not there gives
+false.
+
+```prog8
+; a file of the SD card into the attic RAM, at $8000000 + offset
+sub load_attic(str name, long offset) -> bool {
+    const uword NAMEPAGE = $1700
+    ubyte i = 0
+    repeat {
+        ubyte c = name[i]
+        if c >= $41 and c <= $5a        ; (to ASCII: p8c wrote the string in PETSCII)
+            c |= $20
+        @(NAMEPAGE + i) = c
+        if c == 0
+            break
+        i++
+    }
+    cx16.r0 = lsw(offset)
+    cx16.r1L = lsb(msw(offset))
+    bool ok
+    %asm {{
+        .cpu "45gs02"
+        ldy  #>p8c_NAMEPAGE
+        lda  #$2e               ; the name is at this page
+        sta  $d640
+        clv
+        bcc  +
+        ldx  cx16.r0L
+        ldy  cx16.r0H
+        ldz  cx16.r1L
+        lda  #$3e               ; load it into the attic RAM ($36: into chip RAM)
+        sta  $d640
+        clv
++       ldz  #0                 ; rule 3
+        lda  #0
+        rol  a
+        sta  p8v_ok
+        .cpu "default"
+    }}
+    return ok
+}
+```
+
+The file is looked for in the SD card's current directory, by a name of
+capital letters.  The other calls open a file and read it 512 bytes at a
+time (`$18`, `$1a`, `$20`), and list a directory.
+
+### 9.2 Through the KERNAL
+
+`diskio.load` and the others work on a mounted disk image or a drive, to
+addresses in bank 0.  The KERNAL's `SETBNK` (`$ff6b`) makes `LOAD` go to
+another bank or to the attic RAM (A = `$80` + the address's top four bits, Y
+= the next eight); a load stays inside one bank of 64 KB.  Remember rule 1
+afterwards.
+
+### 9.3 Saved games
+
+Nothing here yet.  The choices are a file on the mounted disk image
+(`diskio.save`), which works today, or the hypervisor's file calls.
+
+## 10. Time, interrupts, arithmetic
+
+- `sys.waitvsync()` waits for the next frame.  `@($d7fa)` counts frames in
+  8 bits (**run**: 3 after three `waitvsync`).  Bit 7 of `mega65.RASLINE0`
+  (`$d06f`) is 1 for NTSC, 60 frames a second.
+- `sys.set_rasterirq(&handler, line)` and `sys.set_irq(&handler)` put a
+  routine into the KERNAL's interrupt through `$0314`, as on the C64 (the
+  handler returns true to let the KERNAL's own follow).  See section 12 for
+  what is not right in them yet.
+- The arithmetic unit: write two longs to `$d770` and `$d774`, read their
+  64-bit product at `$d778` at once (**run**: 123456 * 789), and their
+  quotient at `$d76c` after bit 7 of `$d70f` is 0 again.  p8c uses it for
+  `*`, `/` and `%` by itself; a program needs the registers only for the
+  64-bit result.
+
+  ```prog8
+  &long mula = $d770
+  &long mulb = $d774
+  &long product = $d778
+  ```
+
+## 11. What is to be added
+
+Named after what the other consoles' libraries have, so that a game's
+machine layer for the MEGA65 reads like its others.  In the order that
+makes each next one testable:
+
+| Module | Routines | Like |
+|---|---|---|
+| `mega65` (in `syslib`) | the missing register names (DMA, sample channels, arithmetic, hypervisor); `init_video(columns, rows)` for a screen of 16-bit cells at an address of the program's; `screen_on`, `screen_off`; `frames` (a 16-bit count kept by the frame interrupt); `on_vblank(&routine)`; `is_ntsc()` | `snes.on_vblank`, `snes.frames_lo`, `gametank.await_vsync` |
+| `mega65_dma` | a job builder: `copy`, `fill`, `copy_transparent`, `copy_stepped`, `chain`, with megabytes on both sides and counts beyond one bank; the inline form for assembly | `gametank` blits, `snes.vram_copy` |
+| `mega65_palette` | `set(n, r, g, b)`, `load(first, count, &table)`, `bank(...)`, `fade` | `snes.palette`, the Genesis' colours |
+| `mega65_tiles` | `load(first, &data, count)` to bank 4; `cell(x, y, tile, attributes)`, `map_clear`, `map_changed` with a copy of the map in main memory sent by one DMA job a frame; `scroll(x, y)` | `snes.cell`, `snes.map_changed`, `nes` draw queue |
+| `mega65_sprites` | the eight sprites with 16-bit pointers set up: `show`, `hide`, `move`, `image`, `size`; then software sprites in the rows (section 6.6) behind the same routines | `gametank_sprites`, `snes` sprites |
+| `mega65_input` | `update_inputs()`, `player1_buttons`, `player1_new_buttons`, masks `PAD_UP` ... `PAD_A`, `PAD_B`, `PAD_START` (the keyboard standing in for what a joystick lacks) | `gametank_input`, `snes.pad` |
+| `mega65_audio` | SID voices as `tone`, `noise`, `sound_off`; `sample(channel, address, length, rate, volume)`; a tick routine for music | `snes.tone`, `gametank_audio`, `gametank_music` |
+| `mega65_files` | `load(name, address)`, `load_attic`, `open`/`read`/`close`, `save(name, address, length)` by the hypervisor | `gametank` banks, `snessave`, `gametank_persist` |
+| `textio` | a `textio` of the target's own that knows the screen's width and the 16-bit cells, so that text and tiles share a screen | `gametank_text`, the SNES' layer 3 |
+| a framebuffer | 320 by 200 (or 160 by 100, enlarged by the picture chip) of full colour characters laid out in columns, with `blit`, `blit_transparent`, `box`, two pages and `flip_pages` | `gametank.BLIT_*`, `gametank_draw` |
+| tests | a suite that runs picture programs in xmega65 and compares screenshots, as `make gfxcmp` does for the X16 | |
+
+Things to decide before the first of them:
+
+- **With the KERNAL or without.**  Today the KERNAL stays mapped and its
+  interrupt runs: text output, the disk and the keyboard buffer work, and
+  the price is zero page (13 to about 120 bytes for the program), rule 1 and rule 2.
+  A game could map it out and own the machine (all of the zero page, its own
+  interrupt vectors at `$fffe`, files by the hypervisor only).  The
+  suggestion: keep the KERNAL as the default and add
+  `%option` or a startup routine for the other way later, once
+  `mega65_files` and a `textio` of the target's own make the KERNAL
+  unnecessary.
+- **Where things live.**  Bank 4 for tiles and bank 5 for screens and
+  sprite data collides with the overlays' store at `$40000`; one of the two
+  has to move (the overlays could go to the attic RAM: DMA reads it as well).
+- **PAL and NTSC.**  The user chooses; a game takes its speed from the
+  frame count and asks `is_ntsc()`.
+- **A cartridge.**  The MEGA65's cartridge start (a signature `M65` at
+  `$8007`, 8 KB copied to `$8000` and started) is described as work in
+  progress, and the cartridge is seen 64 KB at a time at `$4000000`: a
+  target for it would be a small loader, not a program running from ROM.
+  Not planned.
+
+### 11.1 Rail Gunner
+
+The game's rules are in `src/game.p8`; a machine is five modules.  For the
+MEGA65:
+
+| Module | With what |
+|---|---|
+| `target_platform` | `mega65.speed(40)`, `mega65.init_video(40, 25)`: the X16's 40 columns, not the 30 of the NES and the SNES, so the arena and every table are the X16's |
+| `video_platform` | `mega65_tiles`: the arena as full colour or 16 colour tiles from a map in main memory, changed cells sent each frame; drones and shots are cells, as on the other machines; blasts as sprites or as a second layer in the rows; `mega65_palette` for `tint` and `flash` |
+| `audio_platform`, `music_platform` | `mega65_audio`: the effects are short tones and noise, which three SID voices do as the SNES' waves do; the music on a second SID |
+| `input_platform` | `mega65_input`: a joystick has one button, the game wants three and start: the pad's extra buttons where there are any, keys otherwise |
+| `storage_platform` | `mega65_files.save` for the scores |
+| `screens_platform` | text in 16-bit cells: the target's own `textio` |
+
+The game fits in main memory without overlays (the SNES version is 32 KB),
+and nothing in it needs the attic RAM.  The first four library modules of
+the table above are enough for it.
+
+### 11.2 Space Man GT
+
+The GameTank version draws by blits: `gametank.BLIT_*` copies rectangles
+from a sprite sheet in the picture chip's RAM into one of two 128 by 128
+pages, with a transparent colour, and `flip_pages` shows the finished one.
+The MEGA65 has the same three things under other names:
+
+| GameTank | MEGA65 |
+|---|---|
+| sprite sheets in sprite RAM, loaded from cartridge banks | sheets in the attic RAM (8 MB: every sheet at once), loaded from the SD card with `load_attic` |
+| a blit with a transparent colour | DMA jobs with the transparent value (section 6.5), reading the attic RAM directly |
+| two pages and `flip_pages` | two screens of full colour characters in banks 4 and 5; `SCRNPTR` chooses the one shown |
+| 128 by 128 pixels | a picture of 16 by 16 characters enlarged by `CHRXSCL` and `CHRYSCL`, or the game's coordinates doubled into 256 by 256 |
+| colour fill, box mode | DMA fill |
+| the audio processor's music | SIDs or sample channels: the music has to be made again |
+| the save sector | a file |
+
+What decides whether it is fast enough is the number of jobs: a rectangle
+of w by h pixels is w jobs, one for each column of pixels (section 6.5),
+about 20 bytes of list each and the time to read it beside the copying.
+Thirty objects of 16 by 16 are some 500 jobs and 8 KB copied: little against
+400 KB a frame, if a job's own cost is small.  **open**: that cost, which
+nothing here measured.  **open**: how
+fast a job reads the attic RAM; if it is much slower than chip RAM, the
+sheets in use go to bank 5 first.
+
+This wants `mega65_dma` and the framebuffer module, which Rail Gunner does
+not.
+
+## 12. Not right yet in the target
+
+Found by reading the library for this document; none is fixed.
+
+1. `textio`'s routines that write the screen themselves count 40 columns,
+   but a MEGA65 starts with 80 (`$d031` is `$e0` when a program starts,
+   **run**).  `txt.print` and the cursor routines go through the KERNAL and
+   are right.
+2. `sys.set_irq`'s handler has the lines that acknowledge the interrupt
+   commented out and loads A before leaving for nothing; a handler that
+   returns false leaves the raster interrupt asking again.
+3. The handlers of `sys.set_irq` and `sys.set_rasterirq` leave with
+   `pla, tay, pla, tax, pla, rti` after a handler that returned false: the
+   MEGA65's KERNAL pushes Z and B as well (the Book), so that is not what
+   is on the stack.  They also set the vector at `$0314` directly, where
+   the Book names the `VECTOR` routine as the way.
+4. `cbm.Colors` is `$d800`: the first 1000 cells of an 80 column screen
+   only, unless bit 0 of `$d030` is set (and then the CIAs are hidden).
+5. The startup turns the 40 MHz on only by what BASIC left; a program
+   started from the C64 mode's `SYS` would run slow.
+6. `target.properties` names `$7000-$7fff` as the "golden RAM" for variables
+   of programs built for ROM: a placeholder inside the program's own space.
+
+## 13. Sources
+
+- The MEGA65 Book's source: <https://github.com/MEGA65/mega65-user-guide>
+  (the appendices on the VIC-IV, the DMA controller, the 45GS02's
+  registers, the hypervisor's calls, the KERNAL's jump table, the memory
+  map).
+- The core's register list:
+  <https://github.com/MEGA65/mega65-core/blob/development/iomap.txt>, and
+  `src/vhdl/gs4510.vhdl` beside it for what the DMA options do.
+- mega65-libc: <https://github.com/MEGA65/mega65-libc> (memory, files,
+  console, full colour text; no sprites, tiles, sound or joystick).
+- Dan Sanderson's MEGA65 Digest on the raster rewrite buffer
+  (<https://dansanderson.com/mega65/raster-rewrite-buffer/>) and on
+  joysticks (<https://dansanderson.com/mega65/up-up-down-down/>).
+- Shallan's S65 (<https://github.com/smnjameson/S65>): layers, software
+  sprites, tile maps and SD card loading for KickAssembler, the nearest
+  thing to what section 11 plans.
+- Xemu: <https://github.com/lgblgblgb/xemu>.
+
+Open points, beside those marked above: whether the KERNAL's interrupt
+sets the base page itself; how a 16 colour character's two pixels are
+ordered in a byte; the polarity of the row mask of a jump cell (the Book
+says both); what the hypervisor's read call gives at the end of a file.

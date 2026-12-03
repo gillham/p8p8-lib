@@ -59,6 +59,7 @@ library, and what to look for when something goes wrong.
 - [docs/nes_sdk.md](docs/nes_sdk.md): the NES (`nes` and `nesmmc1`)
 - [docs/snes_sdk.md](docs/snes_sdk.md): the SNES (`snes`)
 - [docs/genesis_sdk.md](docs/genesis_sdk.md): the Sega Genesis / Mega Drive (`genesis`)
+- [docs/mega65_sdk.md](docs/mega65_sdk.md): the MEGA65 (`mega65`): what the target has, the machine by its registers, and what is to be added
 
 ## How a module is found
 
