@@ -176,7 +176,8 @@ runs in the window `$a000-$bfff`, brought in by DMA when it is called; up to
 `tests/overlay/` has programs.
 
 **Overlays begin at `$40000`**, so a program with overlays keeps its own
-data in bank 5 or the attic RAM.
+data in bank 5 or the attic RAM.  (Section 11: the plan is to keep them in
+the attic RAM instead.)
 
 ## 5. What the library has
 
@@ -565,9 +566,24 @@ Things to decide before the first of them:
   `%option` or a startup routine for the other way later, once
   `mega65_files` and a `textio` of the target's own make the KERNAL
   unnecessary.
-- **Where things live.**  Bank 4 for tiles and bank 5 for screens and
-  sprite data collides with the overlays' store at `$40000`; one of the two
-  has to move (the overlays could go to the attic RAM: DMA reads it as well).
+- **Where things live, and machines without attic RAM.**  The MEGA65 as it
+  is sold (R6) and Xemu have the attic RAM; a core on a Nexys board, and
+  some earlier machines, do not.  The library is written for the machine
+  with it first, without closing the door on the others:
+  - On the `mega65` target the overlays' store moves from `$40000` to the
+    attic RAM, which leaves banks 4 and 5 to tiles, screens, sprites and
+    samples.  It is one line of the target file (`overlay_store =
+    $8000000`); **run**: with that line the six overlay test programs print
+    the same as with `$40000`, as 45GS02 code and as 6502 code.
+  - A second target for machines without attic RAM keeps
+    `overlay_store = $40000` and shares everything else.  There the overlays
+    and the picture's data divide banks 4 and 5 between them, so the
+    library's modules take their addresses from constants the target sets,
+    not from numbers written into them.
+  - Nothing in the library needs the attic RAM for itself: it is where a
+    game keeps what it loaded (`load_attic`) and, on `mega65`, where the
+    overlays wait.  A game for both kinds of machine asks whether it is
+    there and loads less at a time where it is not.
 - **PAL and NTSC.**  The user chooses; a game takes its speed from the
   frame count and asks `is_ntsc()`.
 - **A cartridge.**  The MEGA65's cartridge start (a signature `M65` at
