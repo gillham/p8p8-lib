@@ -203,6 +203,8 @@ those a second target that keeps the overlays in bank 4 is planned (section
 | `mega65_fb` | section 5.7 |
 | `mega65_audio` | section 5.8 |
 | `mega65_files` | section 5.9 |
+| `mega65_music` | section 5.10 |
+| `mega65_random` | section 5.11 |
 | `math`, `strings`, `conv`, `sorting`, `buffers`, `lists`, `bcd`, `compression`, `coroutines`, `petgfx` | as on the other machines |
 
 Not there: `floats`, `graphics`, `monogfx`, `sprites`, `psid` and every other
@@ -231,6 +233,9 @@ mega65.on_vblank(&each_frame)   ; from now on: each_frame() at the end of every 
 uword now = mega65.frames       ; counted since on_vblank() was called
 mega65.wait_frame()             ; until the frame being shown is done
 mega65.wait_frames(50)
+ubyte frames = mega65.await_frame()     ; a game loop's wait: see below
+ubyte ticks = mega65.await_ticks()
+ubyte rate = mega65.frame_rate()        ; 50 or 60
 if mega65.is_ntsc() ...         ; 60 frames a second, or 50
 mega65.screen_off()             ; a blank picture while it is being set up
 mega65.screen_on()
@@ -245,6 +250,24 @@ interrupt: it is short, and it leaves `cx16.r0` to `cx16.r15` as they were.
 What the interrupted code has in the multiplier's registers is kept by the
 library.  `wait_frame` needs no interrupt: it watches the chip's own count.
 **run**: 50 calls in 50 frames, PAL, with both code generators.
+
+**A game's loop** ends with `await_frame()`: it waits until the frame is
+over in which the last call returned, or not at all when the loop's work
+took longer, and says how many frames went by (1 when the game keeps up).
+`await_ticks()` is the same wait and says how much time went by in
+sixtieths of a second on any machine: at 50 frames a second every fifth
+frame counts for two.  A game that moves its things once for every tick
+runs at one speed on PAL and NTSC.  **run**: 1 for a loop that does
+nothing, 3 or 4 after three frames' wait, 60 ticks in 50 frames (PAL).
+
+```prog8
+repeat {
+    repeat mega65.await_ticks()
+        game.move()
+    game.draw()
+    mega65_music.tick()
+}
+```
 
 `sys.set_irq(&handler)` and `sys.set_rasterirq(&handler, line)` are the
 routines underneath, as on the C64: the handler returns true to let the
@@ -309,7 +332,9 @@ mega65_tiles.load(0, &pixels, 3)                ; tiles 0 to 2: 64 bytes each, a
 mega65_tiles.load_far(3, $8000000, 200)         ; ... from the attic RAM
 mega65_tiles.cell(10, 5, 2)                     ; column 10, row 5 shows tile 2
 mega65_tiles.attr(10, 5, mega65_tiles.FLIP_X, 7) ; flipped; its pixels of 255 are colour 7
-mega65_tiles.text(1, 0, sc:"score 0000", 1)     ; characters of the font, in white
+mega65_tiles.text(1, 0, sc:"score", 1)          ; characters of the font, in white
+mega65_tiles.print(1, 1, "Lives", 1)            ; a string as the program has it (PETSCII)
+mega65_tiles.number(8, 0, score, 6, sc:'0', 7)  ; 6 cells, zeros in front (sc:' ': blanks)
 mega65_tiles.char(12, 0, sc:'*', 2)
 uword t = mega65_tiles.cell_get(10, 5)
 mega65_tiles.fill(0)                            ; every cell tile 0
@@ -330,7 +355,7 @@ routines write a screen that is not seen.
 **run**: a 40 by 25 and an 80 by 25 screen of two tiles in a chequer, a line
 of text in two colours, a third tile in four cells with each of the four
 flips and its own colour, read back with `cell_get`; then `done` and the
-KERNAL's text.  With both code generators.
+KERNAL's text; `print` and `number` read back.  With both code generators.
 
 **A map larger than the picture, and scrolling:**
 
@@ -417,6 +442,9 @@ mega65_fb.pixel(61, 6, 32)
 mega65_fb.sheet($8040000, 64)               ; pictures in the attic RAM, 64 bytes a row
 mega65_fb.transparent(0)                    ; pixels of 0 are left out (opaque(): none are)
 mega65_fb.sprite(150, 90, 16, 16, 32, 0)    ; to x, y: 16 by 16 from 32, 0 of the sheet
+mega65_fb.print(8, 8, "Score", 36)          ; text in the machine's font, 8 by 8 a character
+mega65_fb.text(8, 16, sc:"lives", 36)       ; (screen codes)
+mega65_fb.number(56, 8, score, 6, sc:'0', 36, 0)    ; 6 digits, zeros in front, on a box of colour 0
 mega65_fb.flip_pages()                      ; show what was drawn; draw on the other page
 ubyte c = mega65_fb.pixel_get(150, 90)
 mega65_fb.done()
@@ -434,13 +462,19 @@ A sheet is a byte a pixel, row after row, at most 255 bytes a row, anywhere
 in memory; the rows a `sprite` reads lie inside one 64 KB bank.  A `sprite`
 is one DMA job for each column of its pixels, a `box` one for each column
 of characters it covers wholly and one for each pixel column at its sides.
-Nothing is clipped.  The cells are in bank 1 from `$12000`, where BASIC has
-its variables: they are gone when the program ends.
+Positions are signed words, and what is drawn is cut off at the picture's
+edges: a sprite half off the screen is drawn half.  A character of text is
+the font's eight bytes from the ROM made into a sprite of 8 by 8; the
+pixels around its strokes stay as they are, and `number` clears a box
+behind itself so that it can be written again in place.  The cells are in
+bank 1 from `$12000`, where BASIC has its variables: they are gone when the
+program ends.
 
 **run**: boxes on and off character boundaries, a pixel, sprites with and
 without the transparent value from a sheet in the attic RAM, each read back
-pixel by pixel; the two pages; 320 by 200 and 128 by 128 seen in
-screenshots.  In Xemu 100 transparent sprites of 16 by 16 took 3 frames (4
+pixel by pixel; sprites, boxes and pixels over each edge and wholly
+outside; a character, text and numbers; the two pages; 320 by 200 and 128
+by 128 seen in screenshots.  In Xemu 100 transparent sprites of 16 by 16 took 3 frames (4
 as 6502 code), 100 boxes of 16 by 16 took 2 to 3, and clearing the page ten
 times took one: some thirty sprites a frame as the routine is written (it
 builds every job in Prog8), before any work on its speed.  **open**: the
@@ -480,8 +514,11 @@ the volume goes up.
 **Nothing of this was heard.**  **run** only as far as: the routines run,
 the pitch's arithmetic and the registers' addresses are right, a sample
 channel takes its registers.  Xemu without a window does not move the
-sample channel and gives nothing of a SID back to read.  There is no
-player for music: a game brings its own and calls `tone` from it.
+sample channel and gives nothing of a SID back to read.
+
+`mega65_audio.note(60)` is what `tone` takes for middle C (the numbers of
+MIDI, 0 to 95), `pitch(440)` for a pitch in Hz.  `tone` does nothing when
+the voice sounds so already, so it can be called every frame.
 
 ### 5.9 Files (module `mega65_files`)
 
@@ -502,6 +539,57 @@ KERNAL to a disk image: `diskio.save("scores", &table, 16)` and
 `diskio.load("scores", &table)`.  **run**: both, with a `.d81` in drive 8,
 and the MEGA65's registers were still switched on afterwards; rule 1 says
 they may not be, and `mega65.unlock()` switches them on again.
+
+### 5.10 A song and effects (module `mega65_music`)
+
+```prog8
+%import mega65_music
+
+ubyte[] song = [
+    2,                      ; tracks (up to 8, on voices 0 to 7)
+    96,                     ; a step, in sixteenths of a sixtieth of a second: a tenth of a second
+    ; each track: wave, volume, frames for the volume to fall by one (0: held), then its notes
+    mega65_audio.WAVE_PULSE, 12, 3,     60, 2,  64, 2,  67, 4,  0, 2,   255,
+    mega65_audio.WAVE_TRIANGLE, 15, 0,  36, 8,  43, 2,              255
+]
+ubyte[] zap = [ $00,$40,15,  $00,$30,12,  $00,$20,128+9,  0,0,255 ]
+
+mega65_music.init()
+mega65_music.play(&song, true)          ; true: over and over
+mega65_music.effect(0, &zap, 5)         ; channel 0 to 3 (voices 8 to 11), rank 5
+mega65_music.tick()                     ; once in the game's loop
+mega65_music.stop()
+```
+
+A track's notes are pairs of a note (`mega65_audio.note`'s numbers, 0 for a
+rest) and its length in steps; 255 ends the track, and the song is as long
+as its first track.  An effect is frames of three bytes: the pitch as
+`tone` takes it, low byte first, and the volume (plus 128 for noise); a
+volume of 255 ends it.  A new effect on a channel replaces the one that
+sounds there unless that one's rank is higher.  `tick` does the work of as
+many frames as passed since it was called last, and counts the song's time
+in sixtieths, so the song has one speed on PAL and NTSC and keeps it when
+the game's loop is slow.
+
+It is a small player: one wave and one envelope a track, no slides, no
+filter.  A game with a song in another form (Rail Gunner's has its own
+tables) keeps its own stepper and calls `mega65_audio.tone`.
+
+**run**: a song of two tracks stepped a frame at a time, by what the
+voices were last given: the notes' pitches, a volume that falls and one
+that is held, the song's end in time, a song played over and over; an
+effect with a frame of noise, one of a lower rank turned away, its end.
+Not heard (section 5.8).
+
+### 5.11 Random numbers (module `mega65_random`)
+
+```prog8
+%import mega65_random
+
+mega65.randomize()          ; once: math.rnd() and the others start somewhere new every run
+ubyte b = math.rnd()
+ubyte r = mega65.random()   ; a byte from the machine's own noise
+```
 
 ## 6. The picture, by hand
 
@@ -858,15 +946,16 @@ makes each next one testable:
 |---|---|---|
 | `mega65_tiles`, more | the 16 colour tiles of 16 pixels; a copy of the map in main memory for a game that reads it back often; 80 columns scrolled | `snes.cell`, `snes.map_changed` |
 | software sprites | objects as cells in the rows (section 6.6), behind `mega65_sprites`' routines | `gametank_sprites`, `snes` sprites |
-| `mega65_fb`, faster and more | the jobs of a `sprite` built in assembly from a list kept ready; lines; clipping; text; a page enlarged up and down | `gametank_draw`, `gametank_text` |
-| `mega65_audio`, heard | the SIDs and the sample channels tried on the machine; a player for music | `gametank_music` |
+| `mega65_fb`, faster and more | the jobs of a `sprite` built in assembly from a list kept ready; lines; a font of the game's own; a page enlarged up and down | `gametank_draw`, `gametank_text` |
+| `mega65_audio`, heard | the SIDs and the sample channels tried on the machine; slides and the filter in `mega65_music` | `gametank_music` |
 | `mega65_files`, more | a file read piece by piece (`open`, `read`, `close`); a directory | |
 | tests with pictures | the screenshots of this document were looked at by hand: a suite that compares them needs Xemu with a window | `make gfxcmp` |
 
 Done (section 5): the frame and the register names in `syslib`, a `textio`
 that follows the KERNAL's screens, `mega65_dma`, `mega65_palette`,
-`mega65_tiles` with text and scrolling, `mega65_sprites`, `mega65_input`,
-`mega65_fb`, `mega65_audio`, `mega65_files`.
+`mega65_tiles` with text, numbers and scrolling, `mega65_sprites`,
+`mega65_input`, `mega65_fb` with text and clipping, `mega65_audio`,
+`mega65_music`, `mega65_files`, `mega65_random`, and the game loop's wait.
 
 Things to decide:
 

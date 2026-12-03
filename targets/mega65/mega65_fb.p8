@@ -9,6 +9,8 @@
 ;   mega65_fb.sheet($8000000, 256)              ; pictures in the attic RAM, 256 bytes a row
 ;   mega65_fb.transparent(0)                    ; their pixels of 0 are left out
 ;   mega65_fb.sprite(150, 90, 16, 16, 32, 0)    ; to x, y: 16 by 16 from 32, 0 of the sheet
+;   mega65_fb.print(8, 8, "score", 36)          ; text in the machine's font
+;   mega65_fb.number(56, 8, score, 6, sc:'0', 36, 0)
 ;   mega65_fb.flip_pages()                      ; show what was drawn, draw on the other one
 ;   mega65_fb.done()
 ;
@@ -20,7 +22,7 @@
 ;   address of pixel x, y = page + (x / 8) * (rows * 64) + y * 8 + (x & 7)
 ;
 ; A pixel of 0 shows the background colour (c64.BGCOL0); the colours are the palette's
-; (mega65_palette).  Nothing is clipped: what is drawn has to lie inside the picture.
+; (mega65_palette).  What is drawn is cut off at the picture's edges.
 ; The cells are in bank 1 ($12000 on, where BASIC keeps its variables: they are gone
 ; after the program), the pixels in banks 4 and 5.
 
@@ -39,8 +41,8 @@ mega65_fb {
 
     ubyte columns                           ; in characters
     ubyte rows
-    uword width                             ; in pixels
-    ubyte height
+    word width                              ; in pixels
+    word height
     uword column_bytes                      ; from a column of characters to the next
     ubyte shown                             ; the page that is seen: 0 or 1
     long draw_address                       ; the pixels of the page that is drawn on
@@ -58,8 +60,8 @@ mega65_fb {
     sub init(ubyte chars_across, ubyte chars_down) {
         columns = chars_across
         rows = chars_down
-        width = chars_across * $0008
-        height = chars_down * 8
+        width = (chars_across * $0008) as word
+        height = (chars_down * $0008) as word
         column_bytes = chars_down * $0040
         leave_out = false
         build_cells(CELLS0_ADDRESS, (PAGE0_ADDRESS / 64) as uword)
@@ -169,32 +171,48 @@ mega65_fb {
         mega65_dma.fill(draw_address, columns * column_bytes, colour)
     }
 
-    ; One pixel.
-    sub pixel(uword x, ubyte y, ubyte colour) {
+    ; One pixel (nothing, outside the picture).
+    sub pixel(word x, word y, ubyte colour) {
+        if x < 0 or y < 0 or x >= width or y >= height
+            return
         mega65_dma.plain()
-        mega65_dma.fill(address(x, y), 1, colour)
+        mega65_dma.fill(address(x as uword, lsb(y)), 1, colour)
     }
 
-    ; A filled rectangle.
-    sub box(uword x, ubyte y, uword w, ubyte h, ubyte colour) {
-        if w == 0 or h == 0
+    ; A filled rectangle: the part of it that is inside the picture.
+    sub box(word x, word y, word w, word h, ubyte colour) {
+        if x < 0 {
+            w += x
+            x = 0
+        }
+        if y < 0 {
+            h += y
+            y = 0
+        }
+        if x + w > width
+            w = width - x
+        if y + h > height
+            h = height - y
+        if w <= 0 or h <= 0
             return
-        long target = address(x, y)
+        long target = address(x as uword, lsb(y))
         ubyte inside = lsb(x) & 7           ; the pixel column inside its character
+        uword left = w as uword
+        ubyte high = lsb(h)
         mega65_dma.opaque()
         mega65_dma.list_begin(list)
-        while w != 0 {
-            if inside == 0 and w >= 8 {
+        while left != 0 {
+            if inside == 0 and left >= 8 {
                 ; a whole column of characters is one piece of memory
                 mega65_dma.steps($0100, $0100)
-                mega65_dma.list_fill(target, h * $0008, colour)
-                w -= 8
+                mega65_dma.list_fill(target, high * $0008, colour)
+                left -= 8
                 target += column_bytes
             }
             else {
                 mega65_dma.steps($0100, $0800)
-                mega65_dma.list_fill(target, h, colour)
-                w--
+                mega65_dma.list_fill(target, high, colour)
+                left--
                 inside++
                 target++
                 if inside == 8 {
@@ -231,13 +249,30 @@ mega65_fb {
         leave_out = false
     }
 
-    ; Copy a rectangle of w by h pixels from src_x, src_y of the sheet to x, y.
+    ; Copy a rectangle of w by h pixels from src_x, src_y of the sheet to x, y: the
+    ; part of it that is inside the picture (x and y may be negative).
     ; (The rows that are read must lie inside one 64 KB bank of the sheet.)
-    sub sprite(uword x, ubyte y, ubyte w, ubyte h, uword src_x, uword src_y) {
-        if w == 0 or h == 0
+    sub sprite(word x, word y, ubyte w, ubyte h, uword src_x, uword src_y) {
+        word wide = w
+        word high = h
+        if x < 0 {
+            wide += x
+            src_x -= x as uword
+            x = 0
+        }
+        if y < 0 {
+            high += y
+            src_y -= y as uword
+            y = 0
+        }
+        if x + wide > width
+            wide = width - x
+        if y + high > height
+            high = height - y
+        if wide <= 0 or high <= 0
             return
         long source = sheet_address + src_y * (sheet_stride as long) + src_x
-        long target = address(x, y)
+        long target = address(x as uword, lsb(y))
         ubyte inside = lsb(x) & 7
         if leave_out
             mega65_dma.transparent(leave_value)
@@ -246,8 +281,8 @@ mega65_fb {
         ; a job for each column of pixels: down the sheet a row at a time, down the page 8 bytes at a time
         mega65_dma.steps(sheet_stride << 8, $0800)
         mega65_dma.list_begin(list)
-        repeat w {
-            mega65_dma.list_copy(source, target, h)
+        repeat lsb(wide) {
+            mega65_dma.list_copy(source, target, lsb(high))
             source++
             inside++
             target++
@@ -264,10 +299,105 @@ mega65_fb {
         mega65_dma.plain()
     }
 
-    ; What colour a pixel of the page that is drawn on has.
-    sub pixel_get(uword x, ubyte y) -> ubyte {
+    ; ---- text: the characters of the machine's font, 8 by 8 pixels each ----
+
+    const long FONT_ADDRESS = $2d000        ; the ROM's font: capitals and graphics; small letters are 2048 bytes on
+    ubyte[8] glyph_bits
+    ubyte[64] glyph
+
+    ; One character of the font (a screen code) with its top left corner at x, y, in a
+    ; colour; the pixels around its strokes are left as they are.
+    sub char(word x, word y, ubyte character, ubyte colour) {
         mega65_dma.plain()
-        mega65_dma.copy(address(x, y), &one as long, 1)
+        mega65_dma.copy(FONT_ADDRESS + (character as uword) * 8, &glyph_bits as long, 8)
+        ubyte i = 0
+        ubyte row
+        for row in 0 to 7 {
+            ubyte bits = glyph_bits[row]
+            repeat 8 {
+                if bits & $80 != 0
+                    glyph[i] = colour
+                else
+                    glyph[i] = 0
+                bits <<= 1
+                i++
+            }
+        }
+        ; (the character is a sprite from a sheet of its own; the game's sheet and
+        ; its transparent value are as before afterwards)
+        long keep_sheet = sheet_address
+        uword keep_stride = sheet_stride
+        bool keep_out = leave_out
+        ubyte keep_value = leave_value
+        sheet_address = &glyph as long
+        sheet_stride = 8
+        leave_out = true
+        leave_value = 0
+        sprite(x, y, 8, 8, 0, 0)
+        sheet_address = keep_sheet
+        sheet_stride = keep_stride
+        leave_out = keep_out
+        leave_value = keep_value
+    }
+
+    ; A string of screen codes (sc:"...") from x, y on.
+    sub text(word x, word y, str string, ubyte colour) {
+        ubyte i = 0
+        while string[i] != 0 {
+            char(x, y, string[i], colour)
+            x += 8
+            i++
+        }
+    }
+
+    ; A string as the program has it ("..." without sc:, in PETSCII).
+    sub print(word x, word y, str string, ubyte colour) {
+        ubyte i = 0
+        while string[i] != 0 {
+            char(x, y, screencode(string[i]), colour)
+            x += 8
+            i++
+        }
+    }
+
+    ; The screen code of a PETSCII character: letters (capital or small: the font has
+    ; the one kind), digits and signs.
+    sub screencode(ubyte c) -> ubyte {
+        if c >= $c1 and c <= $da
+            return c - $c0
+        if c >= $61 and c <= $7a
+            return c - $60
+        if c >= $c0
+            return c & $7f
+        if c >= $60
+            return c - $20
+        if c >= $40
+            return c - $40
+        return c
+    }
+
+    ; A number in a field of digits characters, its end at the field's right, over a
+    ; box of the colour behind (so that a number that changes can be written again in
+    ; the same place).  fill is what the places before it show: sc:'0' or sc:' '.
+    sub number(word x, word y, uword value, ubyte digits, ubyte fill, ubyte colour, ubyte behind) {
+        box(x, y, (digits * $0008) as word, 8, behind)
+        ubyte place = digits
+        bool first = true
+        while place != 0 {
+            place--
+            if value != 0 or first
+                char(x + (place * $0008) as word, y, sc:'0' + lsb(value % 10), colour)
+            else if fill != sc:' '
+                char(x + (place * $0008) as word, y, fill, colour)
+            value /= 10
+            first = false
+        }
+    }
+
+    ; What colour a pixel of the page that is drawn on has.
+    sub pixel_get(word x, word y) -> ubyte {
+        mega65_dma.plain()
+        mega65_dma.copy(address(x as uword, lsb(y)), &one as long, 1)
         return one
     }
 

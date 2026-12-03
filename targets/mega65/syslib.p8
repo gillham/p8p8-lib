@@ -963,6 +963,44 @@ _jmpfar_vec .word ?
         }
     }
 
+    ubyte pace_last                 ; the chip's frame count at the last await_
+    ubyte pace_fraction             ; fifths of a sixtieth left over (50 frames a second)
+
+    sub await_frame() -> ubyte {
+        ; -- the game loop's wait: until the frame is over in which the last call
+        ;    returned (at once, when the work since then took longer than a frame).
+        ;    Returns how many frames that was: 1 when the game keeps up.
+        while FRAMECOUNT == pace_last {
+        }
+        ubyte now = FRAMECOUNT
+        ubyte passed = now - pace_last
+        pace_last = now
+        return passed
+    }
+
+    sub await_ticks() -> ubyte {
+        ; -- the same wait, returning the time that passed in sixtieths of a second
+        ;    whatever the machine's frame rate is: a game that moves things once for
+        ;    every tick runs at one speed on PAL and on NTSC.  (At 50 frames a second
+        ;    every fifth frame gives one tick more.)
+        ubyte ticks = await_frame()
+        if not is_ntsc() {
+            pace_fraction += ticks
+            while pace_fraction >= 5 {
+                pace_fraction -= 5
+                ticks++
+            }
+        }
+        return ticks
+    }
+
+    sub frame_rate() -> ubyte {
+        ; -- frames a second: 50 or 60
+        if is_ntsc()
+            return 60
+        return 50
+    }
+
     sub wait_frames(ubyte count) {
         repeat count
             wait_frame()

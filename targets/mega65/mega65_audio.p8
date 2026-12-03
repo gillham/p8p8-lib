@@ -34,6 +34,7 @@ mega65_audio {
     ubyte[VOICES] waves             ; the wave of each voice
     ubyte[VOICES] sounding          ; the wave it sounds with now (noise() changes it), 0 when silent
     ubyte[VOICES] volumes           ; the volume it sounds at
+    uword[VOICES] pitches           ; and the pitch
     uword[4] sids = [$d400, $d420, $d440, $d460]
 
     ; Every voice silent, a square wave; every SID at its full volume.
@@ -93,6 +94,9 @@ mega65_audio {
             }
             return
         }
+        if shape == sounding[voice] and volume == volumes[voice] and frequency == pitches[voice]
+            return                                  ; (it sounds so already)
+        pitches[voice] = frequency
         @(reg) = lsb(frequency)
         @(reg + 1) = msb(frequency)
         @(reg + 5) = 0                              ; as fast as it can rise and fall
@@ -119,6 +123,15 @@ mega65_audio {
     ; How loud one SID is (0 to 3), 0 to 15.
     sub volume(ubyte sid, ubyte level) {
         @(sids[sid] + 24) = level & 15
+    }
+
+    ; What tone() takes for a note: 0 is C four octaves below middle C, 12 the C above
+    ; it ... 60 middle C, 69 the A of 440 Hz, up to 95 (the numbers of MIDI).
+    sub note(ubyte number) -> uword {
+        uword[12] top = [17557, 18601, 19708, 20880, 22121, 23436, 24830, 26306, 27871, 29528, 31284, 33144]
+        if number > 95
+            number = 95
+        return top[number % 12] >> (7 - number / 12)
     }
 
     ; What tone() takes for a pitch in Hz (to about 3900): 16.78 times the number, for

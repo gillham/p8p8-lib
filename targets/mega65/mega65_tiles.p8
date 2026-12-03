@@ -7,6 +7,8 @@
 ;   mega65_tiles.cell(10, 5, 3)                     ; tile 3 at column 10, row 5
 ;   mega65_tiles.attr(10, 5, mega65_tiles.FLIP_X, 0)
 ;   mega65_tiles.text(1, 0, sc:"score", 1)          ; (screen codes, as txt.setchr takes)
+;   mega65_tiles.print(1, 1, "lives", 1)            ; (a string as it is)
+;   mega65_tiles.number(8, 0, score, 6, sc:'0', 1)  ; 6 digits, zeros in front
 ;   mega65_tiles.done()                             ; the KERNAL's text screen again
 ;
 ; A pixel of 0 shows the background colour (c64.BGCOL0), a pixel of 255 the colour that
@@ -264,6 +266,49 @@ mega65_tiles {
             char(column, row, string[i], colour)
             column++
             i++
+        }
+    }
+
+    ; A string as the program has it ("..." without sc:, in PETSCII), from the cell on.
+    sub print(ubyte column, ubyte row, str string, ubyte colour) {
+        ubyte i = 0
+        while string[i] != 0 and column < columns {
+            char(column, row, screencode(string[i]), colour)
+            column++
+            i++
+        }
+    }
+
+    ; The screen code of a PETSCII character: letters (capital or small: the font has
+    ; the one kind), digits and signs.
+    sub screencode(ubyte c) -> ubyte {
+        if c >= $c1 and c <= $da
+            return c - $c0
+        if c >= $61 and c <= $7a
+            return c - $60
+        if c >= $c0
+            return c & $7f
+        if c >= $60
+            return c - $20
+        if c >= $40
+            return c - $40
+        return c
+    }
+
+    ; A number in a field of digits cells, its end at the field's right: fill is what
+    ; the cells before it show (sc:'0' or sc:' ').  A number too long for the field
+    ; loses its upper digits.
+    sub number(ubyte column, ubyte row, uword value, ubyte digits, ubyte fill, ubyte colour) {
+        ubyte place = digits
+        bool first = true
+        while place != 0 {
+            place--
+            if value != 0 or first
+                char(column + place, row, sc:'0' + lsb(value % 10), colour)
+            else
+                char(column + place, row, fill, colour)
+            value /= 10
+            first = false
         }
     }
 
