@@ -945,8 +945,9 @@ of w by h pixels is w jobs, one for each column of pixels (section 6.5),
 about 20 bytes of list each and the time to read it beside the copying.
 Thirty objects of 16 by 16 are some 500 jobs and 8 KB copied: little against
 400 KB a frame, if a job's own cost is small.  In Xemu a hundred such
-sprites took three frames with `mega65_fb` as it is (section 5.7), most of
-it the building of the jobs; **open**: the same on the machine.  **open**: how
+sprites took three frames with `mega65_fb` as it is (section 5.7; how much
+of that is the building of the jobs in Prog8 was not measured); **open**:
+the same on the machine.  **open**: how
 fast a job reads the attic RAM; if it is much slower than chip RAM, the
 sheets in use go to bank 5 first.
 
