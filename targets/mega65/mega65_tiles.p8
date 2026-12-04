@@ -2,7 +2,7 @@
 ; pixels, each pixel a byte that chooses one of 256 colours (the VIC-IV's "full colour"
 ; characters), or a character of the ordinary font.  A cell can be flipped either way.
 ;
-;   mega65_tiles.init(40, 25)                       ; 40 or 80 columns
+;   mega65_tiles.init(40, 25)                       ; 40 or 80 columns, up to 30 rows
 ;   mega65_tiles.load(0, &pictures, 12)             ; tiles 0 to 11: 64 bytes each
 ;   mega65_tiles.cell(10, 5, 3)                     ; tile 3 at column 10, row 5
 ;   mega65_tiles.attr(10, 5, mega65_tiles.FLIP_X, 0)
@@ -38,15 +38,42 @@ mega65_tiles {
     ubyte view                              ; the columns that are seen
     uword base_x                            ; where the picture's corner is without scrolling
     uword base_y
-    ubyte base_rows                         ; the rows the chip draws
+    ubyte base_rows                         ; the rows the chip draws, less one (DISPROWS is the last row's number)
     ubyte[50] row_lo                        ; where each row starts, from the first cell on
     ubyte[50] row_hi
-    ubyte[12] saved                         ; the picture chip's registers as the KERNAL had them
+    ubyte[16] saved                         ; the picture chip's registers as the KERNAL had them
+    uword kernal_y                          ; the KERNAL's picture: its top, its rows, its borders
+    ubyte kernal_rows                       ; (DISPROWS: 24 for 25 rows)
+    uword kernal_top
+    uword kernal_bottom
+    bool shown                              ; between init() and done()
 
-    ; Show a screen of columns by rows cells (40 or 80 columns, up to 25 rows), all of
-    ; them blank.
+    ; Show a screen of columns by rows cells (40 or 80 columns, up to 30 rows), all of
+    ; them blank.  More than the KERNAL's 25 rows move the borders: seen().
     sub init(ubyte width, ubyte height) {
         init_map(width, width, height)
+        if height != base_rows + 1
+            seen(height)
+    }
+
+    ; The picture shows this many rows (up to 30) instead of the KERNAL's 25: the top
+    ; and the bottom border move out (or in) by half of the difference each, so that
+    ; the picture stays in the middle.  30 rows are 240 lines: on an NTSC machine that
+    ; is all a display shows, and some displays cut the first and the last lines off.
+    sub seen(ubyte count) {
+        ; (the borders and the picture's top count lines of the 400-line display: two a pixel)
+        word extra = ((count as word) - (kernal_rows as word) - 1) * 8
+        uword top = kernal_top - (extra as uword)
+        uword bottom = kernal_bottom + (extra as uword)
+        base_y = kernal_y - (extra as uword)
+        base_rows = count - 1
+        mega65.TBDRPOS = lsb(top)
+        mega65.TBDRPOSMSB = (mega65.TBDRPOSMSB & $f0) | (msb(top) & 15)
+        mega65.BBDRPOS = lsb(bottom)
+        mega65.BBDRPOSMSB = (mega65.BBDRPOSMSB & $f0) | (msb(bottom) & 15)
+        mega65.TEXTYPOS = lsb(base_y)
+        mega65.TEXTYPOSMSB = (mega65.TEXTYPOSMSB & $f0) | (msb(base_y) & 15)
+        mega65.DISPROWS = count - 1
     }
 
     ; The same with a map that is larger than the picture: width cells are seen (40 or
@@ -64,9 +91,27 @@ mega65_tiles {
             row_hi[i] = msb(start)
             start += map_width * $0002
         }
+        if shown {
+            ; (a second init without done(): what was saved is still the KERNAL's)
+            clear()
+            seen(kernal_rows + 1)
+            scroll(0, 0)
+            if width > 40
+                c65.VIDMODE |= $80
+            else
+                c65.VIDMODE &= $7f
+            mega65.LINESTEPLSB = map_width * 2
+            mega65.CHRCOUNT = width
+            return
+        }
+        shown = true
         base_x = mkword(mega65.TEXTXPOSMSB & 15, mega65.TEXTXPOS)
         base_y = mkword(mega65.TEXTYPOSMSB & 15, mega65.TEXTYPOS)
         base_rows = mega65.DISPROWS
+        kernal_y = base_y
+        kernal_rows = base_rows
+        kernal_top = mkword(mega65.TBDRPOSMSB & 15, mega65.TBDRPOS)
+        kernal_bottom = mkword(mega65.BBDRPOSMSB & 15, mega65.BBDRPOS)
         saved[0] = c65.VIDMODE
         saved[1] = mega65.CHR16
         saved[2] = mega65.LINESTEPLSB
@@ -79,6 +124,10 @@ mega65_tiles {
         saved[9] = mega65.COLPTRLSB
         saved[10] = mega65.COLPTRMSB
         saved[11] = mega65.SDBDRWDMSB
+        saved[12] = mega65.TBDRPOS
+        saved[13] = mega65.TBDRPOSMSB
+        saved[14] = mega65.BBDRPOS
+        saved[15] = mega65.BBDRPOSMSB
         clear()
         mega65.SDBDRWDMSB &= $7f            ; (or a write to a VIC-II register sets all of this again)
         if width > 40
@@ -122,11 +171,18 @@ mega65_tiles {
 
     ; Back to the screen the KERNAL writes.
     sub done() {
+        if not shown
+            return
+        shown = false
         mega65.TEXTXPOS = lsb(base_x)
         mega65.TEXTXPOSMSB = (mega65.TEXTXPOSMSB & $f0) | msb(base_x)
-        mega65.TEXTYPOS = lsb(base_y)
-        mega65.TEXTYPOSMSB = (mega65.TEXTYPOSMSB & $f0) | msb(base_y)
-        mega65.DISPROWS = base_rows
+        mega65.TEXTYPOS = lsb(kernal_y)
+        mega65.TEXTYPOSMSB = (mega65.TEXTYPOSMSB & $f0) | msb(kernal_y)
+        mega65.DISPROWS = kernal_rows
+        mega65.TBDRPOS = saved[12]
+        mega65.TBDRPOSMSB = saved[13]
+        mega65.BBDRPOS = saved[14]
+        mega65.BBDRPOSMSB = saved[15]
         mega65.CHR16 = saved[1]
         mega65.LINESTEPLSB = saved[2]
         mega65.LINESTEPMSB = saved[3]

@@ -327,7 +327,7 @@ down.  **run**: `load`, on the tiles of the next section.
 ```prog8
 %import mega65_tiles
 
-mega65_tiles.init(40, 25)                       ; 40 or 80 columns; blank
+mega65_tiles.init(40, 25)                       ; 40 or 80 columns, up to 30 rows; blank
 mega65_tiles.load(0, &pixels, 3)                ; tiles 0 to 2: 64 bytes each, a pixel a byte
 mega65_tiles.load_far(3, $8000000, 200)         ; ... from the attic RAM
 mega65_tiles.cell(10, 5, 2)                     ; column 10, row 5 shows tile 2
@@ -356,6 +356,17 @@ routines write a screen that is not seen.
 of text in two colours, a third tile in four cells with each of the four
 flips and its own colour, read back with `cell_get`; then `done` and the
 KERNAL's text; `print` and `number` read back.  With both code generators.
+
+**More rows than 25:** `init(40, 30)` shows 30 rows (240 lines, the height
+of the NES's and the SNES's picture): the top and the bottom border each
+move out by half of the difference, so the picture stays in the middle, and
+fewer rows than 25 move them in.  `mega65_tiles.seen(rows)` does the same
+for a map after `init_map`.  `done()` puts the borders back.  On an NTSC
+machine 240 lines are all there is: Xemu shows them all, a television may
+cut the first and the last off.  `init` and `init_map` may be called again
+without `done()` between them.  **run**: 30, 20 and 28 rows (the last
+scrolled between cells), the rows and the borders read back, and again
+after `done()`; pictures of 30 rows looked at as PAL and as NTSC.
 
 **A map larger than the picture, and scrolling:**
 
