@@ -9,7 +9,7 @@
 ; (60 or 50 frames a second: mega65.is_ntsc(), which needs no import.)
 ;
 ; A program with overlays keeps them in the attic RAM on the mega65 target and is
-; started by loading them there: such a program cannot ask first.
+; started by loading them there without asking: the target is for machines that have it.
 
 %import syslib
 %import mega65_dma

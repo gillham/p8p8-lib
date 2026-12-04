@@ -718,7 +718,10 @@ what could not be tried: Xemu with `-model 1`, `2` or `64` (**run**) gives
 has not been seen.
 
 A program with overlays keeps them in the attic RAM and loads them there
-before `start`: it cannot ask first.
+before `start`, without asking: choosing the `mega65` target says that the
+machine has attic RAM.  Nothing in the startup code tests for it, or for
+attic RAM that is faulty.  `has_attic` is for a game that wants to use the
+attic RAM for its own data where there is some.
 
 ### 5.14 Pictures and sounds from files (the tool `p8m65assets`)
 
