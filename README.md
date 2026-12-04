@@ -28,6 +28,7 @@ targets/                   one directory for each machine or target
     cpm/target.properties                  a Z80 machine ("cpu = z80"): CP/M
     trs80/target.properties, textio.p8     a Z80 machine: the TRS-80 Model I and III
     trs80m4/target.properties, textio.p8   a Z80 machine: the TRS-80 Model 4 in its own mode
+    zxspectrum/target.properties, textio.p8, zx.p8   a Z80 machine: the ZX Spectrum
     z80/                                   the library of the Z80 machines (not a target)
     coco2/, coco3/                         6809 machines ("cpu = 6809"): the Color Computers
     coco2ram/                              the Color Computer 2 with 64 KB, the program with the ROMs switched out
@@ -100,6 +101,7 @@ nothing more is claimed for those.
 | `cpm` | a Z80 machine, for p8p8's Z80 code generator, which is a beginning: the test programs print in tnylpo what they print on the host and what prog8c-llvm's CP/M build prints.  Its modules are those of `targets/z80`, which the Z80 machines share, with a `textio` and a `diskio` (files through the BDOS) of its own |
 | `trs80` | a Z80 machine: the test programs print on a Model I and on a Model III (TRSDOS 1.3 and LDOS) in trs80gp what they print on the host; not tried on a real machine.  Its own `textio` and `diskio` (the DOS's calls; the file routines are `targets/z80/shared_trsdos_diskio.p8`), the rest from `targets/z80` |
 | `trs80m4` | a Z80 machine: the test programs print on a Model 4 (TRSDOS 6) in trs80gp what they print on the host; not tried on a real machine |
+| `zxspectrum` | a Z80 machine: the test programs print on a 48K Spectrum in MAME what they print on the host, loaded from their tape files; not tried on a real machine or in another emulator.  Its own `textio` (drawn into the picture's memory) and a `zx` module; no files |
 | `sim6809` | a 6809 machine, for p8p8's 6809 code generator, which is a beginning: the test programs without floats print in usim09batch what they print on the host |
 | `coco2`, `coco3` | 6809 machines: the same programs print in XRoar's Color Computer 2 and 3 what they print on the host; not tried on a real machine.  `coco3` also writes to the 40 and 80 column screens, and its `highram` is the memory beyond the 64 KB (384 KB of 512 KB) |
 | `coco2ram` | the same programs (also built with `-varshigh 0`), and the file test, in XRoar's Color Computer 2 with 64 KB; not tried on a real machine |
