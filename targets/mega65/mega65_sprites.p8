@@ -9,6 +9,11 @@
 ;   mega65_sprites.move(0, 160, 120)
 ;   mega65_sprites.show(0)
 ;
+;   mega65_sprites.check()                          ; once a frame: what touched since the last time
+;   if mega65_sprites.hit(0) ...                    ; sprite 0 touched another sprite
+;   if mega65_sprites.hit_background(0) ...         ; ... or the characters behind it
+;   if mega65_sprites.touching(0, 3) ...            ; sprites 0 and 3 touched each other
+;
 ; A sprite of 16 colours takes colours n*16 to n*16+15 of the sprites' palette
 ; (mega65_palette.sprites()), n being its number.  The C64's own registers (c64.SPENA,
 ; c64.SP0X ...) work beside these routines.
@@ -97,5 +102,87 @@ mega65_sprites {
 
     sub hide(ubyte n) {
         c64.SPENA &= ~(1 << n)
+    }
+
+    ; ---- collisions ----
+
+    ubyte hit_sprites               ; check(): bit n is sprite n, which touched another sprite
+    ubyte hit_backgrounds           ; ... which touched the characters
+
+    ; Ask the picture chip which sprites have touched something since the last check():
+    ; call it once a frame.  The chip notices a touch while it draws, where a pixel of
+    ; one sprite lies on a pixel of another or of a character; transparent pixels do
+    ; not count.
+    sub check() {
+        hit_sprites = c64.SPSPCL            ; (reading empties the chip's registers)
+        hit_backgrounds = c64.SPBGCL
+    }
+
+    ; Did sprite n touch another sprite before the last check().
+    sub hit(ubyte n) -> bool {
+        return hit_sprites & (1 << n) != 0
+    }
+
+    ; Did sprite n touch the characters or tiles behind it before the last check().
+    sub hit_background(ubyte n) -> bool {
+        return hit_backgrounds & (1 << n) != 0
+    }
+
+    ; Did sprites a and b touch each other: the chip says only that each touched some
+    ; sprite, so this also wants their rectangles to overlap where they are now.
+    sub touching(ubyte a, ubyte b) -> bool {
+        if not hit(a) or not hit(b)
+            return false
+        return overlap(a, b)
+    }
+
+    ; Do the rectangles of sprites a and b overlap, whatever is drawn in them (the
+    ; chip is not asked: this works without check(), and for sprites that are hidden).
+    sub overlap(ubyte a, ubyte b) -> bool {
+        uword ax = left(a)
+        uword ay = top(a)
+        uword bx = left(b)
+        uword by = top(b)
+        return ax < bx + width(b) and bx < ax + width(a) and ay < by + tall(b) and by < ay + tall(a)
+    }
+
+    ; Where a sprite is and how large, as the chip's registers say.
+    sub left(ubyte n) -> uword {
+        ubyte bit = 1 << n
+        uword x = @(&c64.SP0X + n * 2)
+        if c64.MSIGX & bit != 0
+            x += 256
+        if mega65.SPRXSMSBS & bit != 0
+            x += 512
+        return x
+    }
+
+    sub top(ubyte n) -> uword {
+        uword y = @(&c64.SP0Y + n * 2)
+        if mega65.SPRYMSBS & (1 << n) != 0
+            y += 256
+        return y
+    }
+
+    sub width(ubyte n) -> uword {
+        ubyte bit = 1 << n
+        uword w = 24
+        if mega65.SPRX64EN & bit != 0
+            w = 64
+        if mega65.SPR16EN & bit != 0
+            w /= 4                          ; (half a byte a pixel)
+        if c64.XXPAND & bit != 0
+            w *= 2
+        return w
+    }
+
+    sub tall(ubyte n) -> uword {
+        ubyte bit = 1 << n
+        uword h = 21
+        if mega65.SPRHGTEN & bit != 0
+            h = mega65.SPRHGHT
+        if c64.YXPAND & bit != 0
+            h *= 2
+        return h
     }
 }

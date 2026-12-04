@@ -7,8 +7,8 @@
 ; The file is looked for in the SD card's current directory (where the program was
 ; started from, as a rule).  Its name is of the 8.3 kind.  Nothing here writes a file:
 ; the hypervisor cannot make one.  What a game saves goes to a disk image through the
-; KERNAL (diskio.save, diskio.load); call mega65.unlock() after those, since the
-; KERNAL's disk routines may leave the MEGA65's registers switched off.
+; KERNAL: mega65_save, or diskio.save and diskio.load with mega65.unlock() after them,
+; since the KERNAL's disk routines may leave the MEGA65's registers switched off.
 
 %import syslib
 

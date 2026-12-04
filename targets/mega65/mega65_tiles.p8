@@ -6,6 +6,7 @@
 ;   mega65_tiles.load(0, &pictures, 12)             ; tiles 0 to 11: 64 bytes each
 ;   mega65_tiles.cell(10, 5, 3)                     ; tile 3 at column 10, row 5
 ;   mega65_tiles.attr(10, 5, mega65_tiles.FLIP_X, 0)
+;   mega65_tiles.cells(0, 0, &map, 40, 25)          ; a whole map of tile numbers and flips
 ;   mega65_tiles.text(1, 0, sc:"score", 1)          ; (screen codes, as txt.setchr takes)
 ;   mega65_tiles.print(1, 1, "lives", 1)            ; (a string as it is)
 ;   mega65_tiles.number(8, 0, score, 6, sc:'0', 1)  ; 6 digits, zeros in front
@@ -269,6 +270,22 @@ mega65_tiles {
             .cpu "default"
             rts
         }}
+    }
+
+    ; A map out of the program's memory, its top left cell at column, row: two bytes a
+    ; cell, row after row, the tile's number with FLIP_X and FLIP_Y in the high byte
+    ; (what tools/p8m65assets.py writes as .map; a uword array of the program has to be
+    ; @nosplit).  The cells' colour becomes 0.
+    sub cells(ubyte column, ubyte row, uword data, ubyte width, ubyte height) {
+        ubyte x
+        ubyte y
+        for y in row to row + height - 1 {
+            for x in column to column + width - 1 {
+                cell(x, y, peekw(data) & $0fff)
+                attr(x, y, @(data + 1) & (FLIP_X | FLIP_Y), 0)
+                data += 2
+            }
+        }
     }
 
     sub attr(ubyte column, ubyte row, ubyte flips, ubyte colour) {

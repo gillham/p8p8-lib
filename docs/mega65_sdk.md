@@ -205,6 +205,8 @@ those a second target that keeps the overlays in bank 4 is planned (section
 | `mega65_files` | section 5.9 |
 | `mega65_music` | section 5.10 |
 | `mega65_random` | section 5.11 |
+| `mega65_save` | section 5.12 |
+| `mega65_machine` | section 5.13 |
 | `math`, `strings`, `conv`, `sorting`, `buffers`, `lists`, `bcd`, `compression`, `coroutines`, `petgfx` | as on the other machines |
 
 Not there: `floats`, `graphics`, `monogfx`, `sprites`, `psid` and every other
@@ -216,6 +218,9 @@ controller's, the DMA controller's (`DMA_ADDRMSB`, `DMA_ETRIG` ...), the
 arithmetic unit's (`MULTINA`, `MULTINB`, `MULTOUT`, `DIVOUT`, as longs), the
 frame count (`FRAMECOUNT`), the sample channels' switch and first address
 (`AUDEN`, `AUDIO_CHANNEL0`) and the hypervisor's call (`HTRAP00`).
+
+The tool `p8m65assets` makes tiles, maps, sheets, sprites, palettes and
+samples out of PNG and WAV files: section 5.14.
 
 `cbm.COLOR` is the text colour (`$f1` on this machine; **run**).
 
@@ -249,6 +254,10 @@ picture of 25 rows: clock and keyboard go on.  The routine runs inside the
 interrupt: it is short, and it leaves `cx16.r0` to `cx16.r15` as they were.
 What the interrupted code has in the multiplier's registers is kept by the
 library.  `wait_frame` needs no interrupt: it watches the chip's own count.
+With `-cpu 6502` a routine in the interrupt that multiplies or divides
+spoils a multiplication or division the program was in the middle of
+(**run**: a sum of `n * 3 / 7` came out wrong while such a routine ran;
+with the 45GS02 generator it was right).
 **run**: 50 calls in 50 frames, PAL, with both code generators.
 
 **A game's loop** ends with `await_frame()`: it waits until the frame is
@@ -319,8 +328,27 @@ mega65_palette.alternate(3)
 
 Every part of the picture uses palette 3 when a program starts; its colours
 0 to 31 are the system's, so a game that takes 32 to 255 leaves the text as
-it is.  A fade is `load_dimmed` once a frame with the brightness going up or
-down.  **run**: `load`, on the tiles of the next section.
+it is.  **run**: `load`, on the tiles of the next section.
+
+```prog8
+mega65_palette.fade_in(32, 16, &colours, 30)    ; from black to the table in 30 frames
+while mega65_palette.fade_step()                ; one step a frame; true until it is done
+    mega65.wait_frame()
+mega65_palette.fade_out(32, 16, &colours, 30)   ; and to black
+if mega65_palette.fading() ...
+mega65_palette.cycle(40, 8, true)               ; colours 40 to 47 move one place up (false: down)
+```
+
+`fade_in` and `fade_out` begin a fade of 1 to 255 frames and set its first
+colours at once; `fade_step` is its next frame, called from the game's loop
+or from the routine given to `mega65.on_vblank`.  It writes the colours
+only when the brightness changes (16 times in a fade, whatever its length)
+and neither multiplies nor divides, so it may run in the interrupt.  One
+fade at a time; it writes to the palette that `edit` chose.  `cycle` moves
+what the palette has now, so it works on dimmed colours too.  **run**: the
+colours read back from the chip at the start, the middle and the end of a
+fade each way, a fade driven by the interrupt while the program did
+arithmetic, and a cycle up and down.
 
 ### 5.4 A screen of tiles (module `mega65_tiles`)
 
@@ -336,6 +364,7 @@ mega65_tiles.text(1, 0, sc:"score", 1)          ; characters of the font, in whi
 mega65_tiles.print(1, 1, "Lives", 1)            ; a string as the program has it (PETSCII)
 mega65_tiles.number(8, 0, score, 6, sc:'0', 7)  ; 6 cells, zeros in front (sc:' ': blanks)
 mega65_tiles.char(12, 0, sc:'*', 2)
+mega65_tiles.cells(0, 0, &map, 40, 25)          ; a map: two bytes a cell, tile number and flips
 uword t = mega65_tiles.cell_get(10, 5)
 mega65_tiles.fill(0)                            ; every cell tile 0
 mega65_tiles.clear()                            ; every cell a blank
@@ -412,6 +441,25 @@ C64's registers (`c64.SPENA`, `c64.SP0X` ...) work beside the routines.
 **run**: two sprites of 16 by 16 in 16 colours from one picture in bank 4,
 one of them beyond X 255, each in its own colours; seen in a screenshot, and
 the registers read back.
+
+```prog8
+mega65_sprites.check()                          ; once a frame: what touched since the last time
+if mega65_sprites.hit(2) ...                    ; sprite 2 touched another sprite
+if mega65_sprites.hit_background(2) ...         ; ... or a character or tile behind it
+if mega65_sprites.touching(2, 3) ...            ; 2 and 3 touched each other
+if mega65_sprites.overlap(2, 3) ...             ; their rectangles overlap (the chip is not asked)
+```
+
+The chip notices a touch while it draws: a pixel of one sprite on a pixel
+of another, or on a pixel of a character; what is transparent does not
+count.  `check` reads its two registers, which empties them, into
+`hit_sprites` and `hit_backgrounds` (bit n is sprite n).  The chip says
+only that a sprite touched some other one, so `touching(a, b)` also wants
+the two rectangles to overlap where the sprites are now; `left`, `top`,
+`width` and `tall` give a sprite's rectangle from the registers.  **run**:
+two sprites on each other and a third alone, then apart; a character under
+one sprite; the rectangle of a 16 colour sprite stretched across.  **open**:
+whether pixels of 0 in a full colour tile count as background.
 
 Eight sprites are few: more objects are tiles, or layers (section 6.6).
 
@@ -619,6 +667,111 @@ mega65.randomize()          ; once: math.rnd() and the others start somewhere ne
 ubyte b = math.rnd()
 ubyte r = mega65.random()   ; a byte from the machine's own noise
 ```
+
+### 5.12 Saved games (module `mega65_save`)
+
+```prog8
+%import mega65_save
+
+ubyte[40] scores
+if not mega65_save.read("scores", &scores, 40)      ; false: no file, or not a good one
+    first_scores()
+...
+if not mega65_save.write("scores", &scores, 40) ... ; false: no disk, or it is full
+mega65_save.erase("scores")
+```
+
+A file on the disk in drive 8 (the mounted `.d81`, or a drive;
+`diskio.drivenumber` for another): the mark `P8`, the size, the bytes and a
+checksum of them (Fletcher's, 16 bits).  `read` says true only when the
+mark, the size and the checksum are right, so a file that was cut short,
+changed, or written by a version of the game with a table of another size
+is refused.  After a false the buffer may hold part of a bad file: fill it
+with the game's first values.  `write` replaces an earlier file of the
+name.  Both switch the MEGA65's registers on again (rule 1).  **run**:
+written, read back, written again with other numbers; refused: no file,
+another size, one byte changed, a file cut short.  Not tried: a drive with
+no disk in it, a full disk.
+
+### 5.13 Which machine (module `mega65_machine`)
+
+```prog8
+%import mega65_machine
+
+if mega65.has_attic() ...                   ; is there attic RAM
+ubyte megabytes = mega65.attic_megabytes()  ; 0, 8, 16
+if mega65.model() == mega65.MODEL_R6 ...    ; the board: MODEL_R1 to MODEL_R6, MODEL_NEXYS4 ...
+if mega65.rom_version() >= 920395 ...       ; the ROM that calls itself V920395
+```
+
+`model` is the board's number from `$d629` (the values are mega65-libc's
+`targets.h`).  `attic_megabytes` writes a byte at the start of each of the
+16 megabytes from `$8000000`, reads them back and puts back what was
+there; it takes a moment, so ask once.  `rom_version` reads the text at
+`$20016`, and gives 0 for a ROM without it.  **run** (Xemu): model 3, 8 MB,
+what was in the attic RAM still there afterwards, ROM 920413.  Not tried: a
+machine without attic RAM, where the answer has to be 0.
+
+A program with overlays keeps them in the attic RAM and loads them there
+before `start`: it cannot ask first.
+
+### 5.14 Pictures and sounds from files (the tool `p8m65assets`)
+
+`p8m65assets` (`tools/p8m65assets.py`, a Python script without anything
+else to install; `make install` puts it beside `p8c`) makes the formats of
+this section out of PNG and WAV files.
+
+```
+p8m65assets tiles  arena.png  -o arena      # arena.tiles, arena.map, arena.pal
+p8m65assets sheet  ships.png  -o ships      # ships.sheet, ships.pal
+p8m65assets sprite player.png -o player --height 21     # player.spr, player.pal
+p8m65assets sample shot.wav   -o shot.raw --rate 8000
+```
+
+| | From | Writes | For |
+|---|---|---|---|
+| `tiles` | a picture whose sides are multiples of 8 | every different cell once, 64 bytes each; a map of two bytes a cell (the tile's number, `$4000` for mirrored left to right, `$8000` top to bottom); the colours | `mega65_tiles.load`, `cells`, `mega65_palette.load` |
+| `sheet` | a picture up to 255 pixels wide and 64 KB | a byte a pixel, row after row; the colours | `mega65_fb.sheet` and `sprite` |
+| `sprite` | frames of 16 pixels across, `--height` rows down, side by side and below each other | each frame 8 bytes a row (the left pixel in the high half of a byte), begun at a multiple of 64 bytes; 16 colours | `mega65_sprites.image`, `format(n, true, true, true)`, `height` |
+| `sample` | a WAV file, any channels and size | 8 bits, signed, one channel, at `--rate` samples a second or the file's | `mega65_audio.sample` |
+
+**Colours.**  A transparent pixel becomes 0, which the machine does not
+draw.  The others are numbered from `--first` (32 when it is not given): in
+a picture with a palette colour k is `--first` + k, in another they are
+numbered as they are met going through the rows.  `--transparent K` makes
+the palette's colour K the transparent one.  The `.pal` file is three bytes
+a colour from `--first` on: `mega65_palette.load(first, count, table)`.  A
+sprite's colours are its own 0 to 15 (the palette's colour 0 is the one
+that is not drawn) and its `.pal` has 16 colours, to be loaded at n * 16
+for sprite n.  A tile cannot use 255, which shows the cell's own colour.
+
+`tiles` also takes `--no-flips` (a mirrored cell is a tile of its own),
+`--base N` (the first tile's number in the map) and `--most N` (stop when
+there are more tiles).
+
+The files get into a program with `%asmbinary`, or onto the SD card for
+`mega65_files.load`:
+
+```prog8
+data {
+    %option force_output
+tiles:
+    %asmbinary "arena.tiles"
+map:
+    %asmbinary "arena.map"
+colours:
+    %asmbinary "arena.pal"
+}
+...
+mega65_tiles.load(0, &data.tiles, 3)
+mega65_palette.load(32, 4, &data.colours)
+mega65_tiles.cells(0, 0, &data.map, 5, 3)
+```
+
+**run**: a picture with mirrored cells as tiles and a map, and two frames
+of a sprite, converted and shown in Xemu (a screenshot looked at by hand:
+the mirrored cells and the sprite's left and right were right).  The sheet
+and the sample were converted and their bytes checked; not shown or heard.
 
 ## 6. The picture, by hand
 
@@ -938,8 +1091,8 @@ afterwards.
 
 ### 9.3 Saved games
 
-Nothing here yet.  The choices are a file on the mounted disk image
-(`diskio.save`), which works today, or the hypervisor's file calls.
+`mega65_save` (section 5.12): a file on the mounted disk image with a mark
+and a checksum.  The hypervisor's file calls cannot make a file.
 
 ## 10. Time, interrupts, arithmetic
 
@@ -984,7 +1137,9 @@ Done (section 5): the frame and the register names in `syslib`, a `textio`
 that follows the KERNAL's screens, `mega65_dma`, `mega65_palette`,
 `mega65_tiles` with text, numbers and scrolling, `mega65_sprites`,
 `mega65_input`, `mega65_fb` with text and clipping, `mega65_audio`,
-`mega65_music`, `mega65_files`, `mega65_random`, and the game loop's wait.
+`mega65_music`, `mega65_files`, `mega65_random`, the game loop's wait,
+sprite collisions, fades and colour cycling, `mega65_save`,
+`mega65_machine` and the tool `p8m65assets`.
 
 Things to decide:
 
@@ -1009,6 +1164,7 @@ Things to decide:
     and the picture's data divide banks 4 and 5 between them, so the
     modules' addresses (`mega65_tiles.TILE_ADDRESS`, `SCREEN_ADDRESS`) are
     constants in one place each, for that target to have its own.
+  - `mega65.has_attic()` (section 5.13) is the question a game asks.
   - Nothing in the library needs the attic RAM for itself: it is where a
     game keeps what it loaded (`load_attic`) and, on `mega65`, where the
     overlays wait.  A game for both kinds of machine asks whether it is
@@ -1032,7 +1188,7 @@ MEGA65:
 | `video_platform` | `mega65_tiles`: the arena as full colour or 16 colour tiles from a map in main memory, changed cells sent each frame; drones and shots are cells, as on the other machines; blasts as sprites or as a second layer in the rows; `mega65_palette` for `tint` and `flash` |
 | `audio_platform`, `music_platform` | `mega65_audio`: the SNES version's eight voices as they are (`snes.tone` and `snes.noise` become `mega65_audio.tone` and `noise`, `snes.wave` becomes `wave`), on eight of the twelve |
 | `input_platform` | `mega65_input`: a joystick has one button, the game wants three and start: the keys, and a pad's extra buttons where there are any |
-| `storage_platform` | `diskio.save` and `diskio.load` for the scores (section 5.9) |
+| `storage_platform` | `mega65_save.read` and `write` for the scores (section 5.12) |
 | `screens_platform` | `mega65_tiles.text` |
 
 The game fits in main memory without overlays (the SNES version is 32 KB),
