@@ -41,7 +41,8 @@ mega65 {
         return @($d629)
     }
 
-    ; Is there attic RAM.
+    ; Is there attic RAM.  (The boards R1, R2 and the Nexys ones have none; R3 and
+    ; newer have it.  This asks the memory itself, not the board's number.)
     sub has_attic() -> bool {
         return attic_megabytes() != 0
     }

@@ -709,8 +709,13 @@ if mega65.rom_version() >= 920395 ...       ; the ROM that calls itself V920395
 16 megabytes from `$8000000`, reads them back and puts back what was
 there; it takes a moment, so ask once.  `rom_version` reads the text at
 `$20016`, and gives 0 for a ROM without it.  **run** (Xemu): model 3, 8 MB,
-what was in the attic RAM still there afterwards, ROM 920413.  Not tried: a
-machine without attic RAM, where the answer has to be 0.
+what was in the attic RAM still there afterwards, ROM 920413.
+
+The boards R1 and R2 and the Nexys boards have no attic RAM; R3 and newer
+have it.  `has_attic` asks the memory, not the board's number, and that is
+what could not be tried: Xemu with `-model 1`, `2` or `64` (**run**) gives
+`model()` 1, 2 and `$40` but keeps its 8 MB of attic RAM, so the answer 0
+has not been seen.
 
 A program with overlays keeps them in the attic RAM and loads them there
 before `start`: it cannot ask first.
