@@ -7,6 +7,7 @@
 ;   mega65_audio.tone(0, mega65_audio.pitch(440), 6)    ; ... fading
 ;   mega65_audio.off(0)
 ;   mega65_audio.noise(5, 3000, 15)                     ; voice 5: noise
+;   mega65_audio.release(4, 2)                          ; voice 4 fades out in 48 ms when it stops
 ;
 ; Voices 0 to 2 are the first SID's (on the right), 3 to 5 the second's (right), 6 to 8
 ; and 9 to 11 the two on the left.  A game calls tone() for a voice every frame, or
@@ -15,6 +16,10 @@
 ; A SID's voice has no volume of its own: the volume here is the level its envelope
 ; holds.  A SID lets that level fall at once but never rise, so tone() starts the note
 ; again when the volume is higher than it was (a click may be heard).
+;
+; A voice that stops falls silent at once (the SID's release rate 0, 6 ms), which may
+; click.  release() gives a voice a slower rate, at a price: its next note after a
+; silence then mostly starts late (see release()).
 ;
 ; Samples (8 bits, signed, in chip RAM):
 ;
@@ -35,6 +40,7 @@ mega65_audio {
     ubyte[VOICES] sounding          ; the wave it sounds with now (noise() changes it), 0 when silent
     ubyte[VOICES] volumes           ; the volume it sounds at
     uword[VOICES] pitches           ; and the pitch
+    ubyte[VOICES] releases          ; how fast it falls silent: the SID's release rate, 0 to 15
     uword[4] sids = [$d400, $d420, $d440, $d460]
 
     ; Every voice silent, a square wave; every SID at its full volume.
@@ -51,6 +57,7 @@ mega65_audio {
             waves[i] = WAVE_PULSE
             sounding[i] = 0
             volumes[i] = 0
+            releases[i] = 0
             pulse_width(i, 2048)
         }
     }
@@ -72,6 +79,16 @@ mega65_audio {
         @(reg + 3) = msb(width)
     }
 
+    ; How fast the voice falls silent when it stops: the SID's release rate, 0 (6 ms
+    ; from the full level, what init() gives every voice) to 15 (24 s).  2 (48 ms)
+    ; takes the click of a voice that is cut off away.  With any rate but 0 a note
+    ; that follows a silence mostly starts late, by up to 33 ms: the SID's envelope
+    ; waits for its counter to come round (so it was in Xemu).  Call it after init()
+    ; and after mega65_music.init(), which both set 0 again.
+    sub release(ubyte voice, ubyte rate) {
+        releases[voice] = rate & 15
+    }
+
     ; The voice sounds its wave at a pitch (what the SID's frequency register takes:
     ; see pitch()) and a volume of 0 (silent) to 15.
     sub tone(ubyte voice, uword frequency, ubyte volume) {
@@ -87,8 +104,8 @@ mega65_audio {
         uword reg = registers(voice)
         if volume == 0 {
             if sounding[voice] != 0 {
-                @(reg + 6) = 0
-                @(reg + 4) = sounding[voice]        ; let go: it falls silent at once
+                @(reg + 6) = releases[voice]
+                @(reg + 4) = sounding[voice]        ; let go: it falls silent at its release rate
                 sounding[voice] = 0
                 volumes[voice] = 0
             }
@@ -100,7 +117,7 @@ mega65_audio {
         @(reg) = lsb(frequency)
         @(reg + 1) = msb(frequency)
         @(reg + 5) = 0                              ; as fast as it can rise and fall
-        @(reg + 6) = volume << 4                    ; to the level it holds
+        @(reg + 6) = volume << 4 | releases[voice]  ; to the level it holds
         if volume > volumes[voice] or sounding[voice] == 0
             @(reg + 4) = shape                      ; start again, to rise
         @(reg + 4) = shape | 1

@@ -507,6 +507,7 @@ mega65_audio.wave(0, mega65_audio.WAVE_TRIANGLE)        ; _SAW, _PULSE, _NOISE
 mega65_audio.pulse_width(1, 1024)
 mega65_audio.tone(0, mega65_audio.pitch(440), 12)       ; voice, pitch, volume 0 to 15
 mega65_audio.noise(5, 3000, 15)                         ; noise on the voice until its next tone()
+mega65_audio.release(4, 2)                              ; voice 4 fades out in 48 ms when it stops (0 by init: at once)
 mega65_audio.off(0)
 mega65_audio.sound_off()
 mega65_audio.volume(1, 10)                              ; one SID's own volume
@@ -522,10 +523,27 @@ voice has no volume: the level its envelope holds stands for it, and since
 a SID lets that level fall but not rise, `tone` starts the note again when
 the volume goes up.
 
-**Nothing of this was heard.**  **run** only as far as: the routines run,
-the pitch's arithmetic and the registers' addresses are right, a sample
-channel takes its registers.  Xemu without a window does not move the
-sample channel and gives nothing of a SID back to read.
+A voice that stops (`off`, or a volume of 0) falls silent at its release
+rate: 0 by `init`, the 6 ms that a SID calls at once, which may click.
+`release(voice, rate)` sets one voice's rate (0 to 15; 2 is 48 ms from the
+full level), after `init` and after `mega65_music.init`.  It is not the
+default because of what it does to the next note: recorded from Xemu, a
+voice with rate 2 playing a 60 ms note every 200 ms began most of its notes
+about 33 ms late (the SID's envelope waits for its rate counter to come
+round after a slower release; with rate 0 every note began on time).  In
+that recording the sound above 8 kHz fell by about 29%, and so did all of
+the sound: the notes were shorter, not cleaner.  A voice whose notes are
+long, or whose start need not be exact, may still sound better with it.
+
+**The SIDs were heard in Xemu, not on a MEGA65**, in Rail Gunner's port;
+the sample channels were not heard.  The tests (**run**) see only that the
+routines run, the pitch's arithmetic and the registers' addresses are right,
+and a sample channel takes its registers: Xemu without a window does not
+move the sample channel and gives nothing of a SID back to read.  Xemu with
+a window records what it plays through SDL's disk driver:
+`SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=out.raw xmega65 -prg game.prg`
+writes 44100 Hz stereo 16-bit samples as they are played; `-sidmask 1`
+(2, 4, 8) leaves one SID on.
 
 `mega65_audio.note(60)` is what `tone` takes for middle C (the numbers of
 MIDI, 0 to 95), `pitch(440)` for a pitch in Hz.  `tone` does nothing when
