@@ -50,10 +50,18 @@ a palette, so a fade or a cycle of colours is a few `set_palette` calls.
 | `host.size(width, height, scale_x, scale_y)` | the picture's size (at most 640 by 400) and the window's enlargement; `txt` sets it for its screen |
 | `host.pixels`, `host.width`, `host.height`, `host.changed` | the picture itself, for a program that draws its own pixels (set `changed`) |
 | `host.clear(color)` | every pixel |
+| `host.fullscreen(true)`, `host.full_screen` | the picture on the whole screen, enlarged by a whole number with black around it; `false` for the window again |
 | `host.quit_requested()`, `host.quit_exits` | closing the window ends the program; with `quit_exits = false` the program asks instead |
 | `host.getkey()`, `host.waitkey()`, `host.typeahead("...")` | typed keys, as `txt` has them |
 | `host.ticks_ms()`, `host.log("...")` | milliseconds since the start; a line for the terminal |
 | `host.save_bmp("name.bmp")` | the picture as a file |
+
+The person at the keyboard can change to the whole screen and back at any
+time, whatever the program does: Alt and Enter (Command and Enter on a
+Mac), or F11.  `P8P8_HOST_FULLSCREEN=1` in the environment starts a program
+that way.  The picture keeps its shape and its sharp pixels: it is enlarged
+by the largest whole number that fits.  `host.fullscreen()` is for a game
+that offers the choice in a menu of its own.
 
 ## Tiles (`host_tiles`)
 

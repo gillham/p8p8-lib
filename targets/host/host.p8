@@ -28,6 +28,7 @@ host {
     long[16] first_colors = [$ff000000, $ff0000aa, $ff00aa00, $ff00aaaa, $ffaa0000, $ffaa00aa, $ffaa5500, $ffaaaaaa,
                              $ff555555, $ff5555ff, $ff55ff55, $ff55ffff, $ffff5555, $ffff55ff, $ffffff55, $ffffffff]
 
+    bool full_screen                ; the picture fills the screen (fullscreen() sets it)
     bool quit                       ; the window was closed
     bool quit_exits = true          ; and that ends the program at once; false: the program asks quit_requested()
 
@@ -44,6 +45,10 @@ host {
     extsub SDL_RenderClear(pointer renderer) -> long
     extsub SDL_RenderCopy(pointer renderer, pointer texture, pointer srcrect, pointer dstrect) -> long
     extsub SDL_RenderPresent(pointer renderer)
+    extsub SDL_RenderSetLogicalSize(pointer renderer, long w, long h) -> long
+    extsub SDL_RenderSetIntegerScale(pointer renderer, long enable) -> long
+    extsub SDL_SetWindowFullscreen(pointer window, long flags) -> long
+    extsub SDL_ShowCursor(long toggle) -> long
     extsub SDL_PollEvent(pointer event) -> long
     extsub SDL_WaitEventTimeout(pointer event, long timeout) -> long
     extsub SDL_GetTicks() -> long
@@ -58,6 +63,7 @@ host {
     const long SDL_INIT_VIDEO = $20
     const long SDL_WINDOWPOS_CENTERED = $2fff0000
     const long SDL_WINDOW_SHOWN = 4
+    const long SDL_WINDOW_FULLSCREEN_DESKTOP = $1001
     const long SDL_RENDERER_ACCELERATED = 2
     const long SDL_RENDERER_PRESENTVSYNC = 4
     const long SDL_PIXELFORMAT_ARGB8888 = $16362004
@@ -133,8 +139,47 @@ host {
         texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, width as long, height as long)
         if texture == 0
             failed("SDL_CreateTexture")
+        ; (whatever the window's size, the picture is shown enlarged by a whole number, in the
+        ;  middle, with its own shape: that is what fills a screen without blurring it)
+        void SDL_RenderSetLogicalSize(renderer, width as long * scale_x, height as long * scale_y)
+        void SDL_RenderSetIntegerScale(renderer, 1)
         SDL_StartTextInput()
         changed = true
+        if not full_asked {
+            full_asked = true
+            ^^ubyte wanted = getenv("P8P8_HOST_FULLSCREEN")
+            if wanted != 0 and wanted[0] != 0 and wanted[0] != '0'
+                full_screen = true
+        }
+        if full_screen
+            apply_fullscreen()
+    }
+
+    bool full_asked
+
+    sub apply_fullscreen() {
+        if window == 0 or scripted
+            return
+        if full_screen {
+            void SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP)
+            void SDL_ShowCursor(0)
+        }
+        else {
+            void SDL_SetWindowFullscreen(window, 0)
+            void SDL_ShowCursor(1)
+        }
+        changed = true
+    }
+
+    sub fullscreen(bool on) {
+        ; -- the picture on the whole screen, as large as whole pixels allow and black around it, or in
+        ;    its window again.  The user changes it too: Alt and Enter (Command and Enter on a Mac's
+        ;    keyboard), or F11; and P8P8_HOST_FULLSCREEN=1 in the environment starts a program so.
+        full_asked = true
+        if on != full_screen {
+            full_screen = on
+            apply_fullscreen()
+        }
     }
 
     sub failed(str what) {
@@ -360,6 +405,11 @@ host {
         else if kind == SDL_KEYDOWN {
             long sym = peekl(&event + 20)
             uword mods = peekw(&event + 24)
+            ; Alt or Command with Enter, and F11: the whole screen, or the window again
+            if (sym == 13 and mods & $0f00 != 0) or sym == $40000044 {
+                fullscreen(not full_screen)
+                return
+            }
             when sym {
                 13, $40000058 -> key_put(KEY_ENTER)
                 27 -> key_put(KEY_ESC)
