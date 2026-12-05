@@ -234,6 +234,7 @@ host_audio.voice(0, host_audio.PULSE, 440, 0)       ; volume 0: let go
 | `release(v, frames)` | how long the voice takes to fade when it is let go, in 60ths of a second (2 at the start) |
 | `master(volume)` | the volume of everything, 0 to 15 |
 | `silence()` | every voice let go |
+| `stall(frames)` | how long the program may be away before the sound fades (6 at the start; 0: never) |
 | `render(samples, count)` | samples made on the spot (signed words, `RATE` = 44100 a second) when `init()` was not called: for a test or a file |
 
 A voice with volume 0 fades over its release time, as the wave and at the
@@ -245,7 +246,15 @@ voice at full volume is a fifth of what the output holds; more than five
 loud voices at once are clipped.
 
 The samples are made on a thread of their own, so the sound goes on while
-the program computes or waits.  That part is C: `host_audio.c` beside the
+the program computes or waits.  That has another side: a program that is
+held up for long leaves its voices as they were, and a note sounds on and
+on.  So the sound fades out when the program has not come by for a tenth of
+a second, and is back when the program is: it comes by whenever it waits
+for a frame, a time or a key, or calls `host.refresh()`.  The change to the
+whole screen and back, which holds a program up for a second on some
+systems, fades the sound at once.  `host_audio.stall(frames)` sets the
+time, and `stall(0)` turns this off for a program that plays a sound while
+it computes.  That part is C: `host_audio.c` beside the
 module, which the module names with `%link "host_audio.c"` and clang
 compiles with the program.  Nothing needs to be installed or named for it.
 

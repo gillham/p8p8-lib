@@ -8,8 +8,10 @@
 ;
 ; The samples are made on a thread of their own (host_audio.c, which is compiled with the program), so
 ; the sound goes on while the program is busy.  A voice comes up and changes volume within two
-; thousandths of a second and fades when it is let go, so nothing clicks.
+; thousandths of a second and fades when it is let go, so nothing clicks.  When the program is held
+; up, the sound fades until it is back (stall()).
 
+%import host
 %link "host_audio.c"
 %link "SDL2"
 
@@ -29,6 +31,7 @@ host_audio {
     extsub p8host_audio_release(long voice, long frames)
     extsub p8host_audio_master(long volume)
     extsub p8host_audio_render(pointer samples, long count)
+    extsub p8host_audio_pulse(pointer words, long frames)
 
     bool ready                          ; the machine's sound is open
 
@@ -41,8 +44,18 @@ host_audio {
             p8host_audio_width(v, 128)
             p8host_audio_release(v, 2)
         }
+        stall(6)
         ready = p8host_audio_init() == 0
         return ready
+    }
+
+    sub stall(ubyte frames) {
+        ; -- the sound fades out when the program has not come by for this many frames (6 at the start:
+        ;    a tenth of a second), and comes back when it does; 0: never.  A program comes by when it
+        ;    waits for a frame, for a time or for a key (host.wait_frame, sys.wait, the key routines), or
+        ;    calls host.refresh().  So a program that is held up (the window changes to the whole screen,
+        ;    a file is read, it is stopped) does not leave its last notes sounding on.
+        p8host_audio_pulse(&host.pulse, frames)
     }
 
     sub voice(ubyte v, ubyte wave, uword hz, ubyte volume) {

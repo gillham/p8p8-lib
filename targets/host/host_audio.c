@@ -37,6 +37,21 @@ static struct state {
 static volatile uint32_t master = 15;
 static int started;
 
+/* The program's pulse: two words the program keeps (host.p8).  The first changes whenever
+ * the program comes by (a frame, a wait, a key read), the second is set while it knows it
+ * will be away (the window is changing to the whole screen).  A program that has stopped
+ * coming by leaves its voices as they were, a note that goes on and on; so the sound is
+ * faded out when the first word has not changed for stall_limit samples, or the second is
+ * set, and comes back when the program does. */
+static volatile uint32_t *pulse;
+static volatile uint32_t stall_limit = RATE / 10;
+static uint32_t pulse_seen;
+static uint32_t pulse_age;
+static float live = 1.0f;
+
+/* samples the whole sound takes to fade out and in around a stall: 10 ms */
+#define FADE (RATE / 100.0f)
+
 /* samples a voice needs to come up, and to change between two volumes: 2 ms */
 #define QUICK (RATE / 500.0f)
 
@@ -108,8 +123,29 @@ static void mix(int16_t *out, int count)
         {
             /* a voice at full volume is a fifth of the range: five can be loud together */
             float gain = 6500.0f * (float)(master & 15) / 15.0f;
+            float wanted = 1.0f;
+            if (pulse && stall_limit) {
+                uint32_t now = pulse[0];
+                if (now != pulse_seen) {
+                    pulse_seen = now;
+                    pulse_age = 0;
+                } else if (pulse_age < 0x40000000u)
+                    pulse_age += (uint32_t)part;
+                if (pulse_age > stall_limit || pulse[1] != 0)
+                    wanted = 0.0f;
+            }
             for (n = 0; n < part; n++) {
-                float value = sum[n] * gain;
+                float value;
+                if (live < wanted) {
+                    live += 1.0f / FADE;
+                    if (live > wanted)
+                        live = wanted;
+                } else if (live > wanted) {
+                    live -= 1.0f / FADE;
+                    if (live < wanted)
+                        live = wanted;
+                }
+                value = sum[n] * gain * live;
                 if (value > 32767.0f)
                     value = 32767.0f;
                 if (value < -32768.0f)
@@ -196,6 +232,14 @@ void p8host_audio_release(int voice, int frames)
 void p8host_audio_master(int volume)
 {
     master = (uint32_t)volume;
+}
+
+/* The program's pulse (see above), and after how many frames without it the sound fades:
+ * 0 for never. */
+void p8host_audio_pulse(uint32_t *words, int frames)
+{
+    stall_limit = (uint32_t)frames * (RATE / 60);
+    pulse = words;
 }
 
 /* Samples made here and now instead of by SDL's thread: for a program that has not opened

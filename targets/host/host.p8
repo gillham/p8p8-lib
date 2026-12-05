@@ -160,10 +160,17 @@ host {
     }
 
     bool full_asked
+    ; The program's pulse, which host_audio's mixer watches: the first word changes whenever the
+    ; program comes by, the second is set while it is away and knows it.
+    long[2] pulse
 
     sub apply_fullscreen() {
         if window == 0 or scripted
             return
+        ; (the system may take a second over it, in which the program does not run: the sound
+        ;  is told, and fades until this is done)
+        pulse[1] = 1
+        SDL_Delay(15)
         if full_screen {
             void SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP)
             void SDL_ShowCursor(0)
@@ -172,6 +179,8 @@ host {
             void SDL_SetWindowFullscreen(window, 0)
             void SDL_ShowCursor(1)
         }
+        pulse[1] = 0
+        pulse[0]++
         changed = true
     }
 
@@ -316,6 +325,7 @@ host {
         ;    second is waited for: a game's loop calls this once a turn
         if not script_asked
             script_start()
+        pulse[0]++
         if scripted {
             ; (a run by a script takes no time and shows nothing: see the end of this block)
             frame++
@@ -441,6 +451,7 @@ host {
     }
 
     sub events() {
+        pulse[0]++
         while SDL_PollEvent(&event) != 0
             one_event()
     }
@@ -768,14 +779,13 @@ sys {
             return
         }
         long stop_at = host.SDL_GetTicks() + (jiffies as long * 1000) / 60
-        if host.window == 0 {
-            host.SDL_Delay((jiffies as long * 1000) / 60)
-            return
-        }
-        if host.changed
+        if host.window != 0 and host.changed
             host.present()
         while host.SDL_GetTicks() < stop_at {
-            host.events()
+            if host.window != 0
+                host.events()
+            else
+                host.pulse[0]++
             host.SDL_Delay(5)
         }
     }
