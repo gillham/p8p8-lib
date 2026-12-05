@@ -7,14 +7,17 @@ program calls Prog8 routines (`host`, `host_input`, `txt`) and sees nothing
 of what is underneath, which is SDL2 today.
 
 ```
-p8c -target llvm64 -srcdirs <lib>/targets/host -Xlink -L/opt/homebrew/lib program.p8
+p8c -target host program.p8
 ```
 
-`<lib>` is what `p8c -libpath` prints.  The `-Xlink -L...` names the
-directory SDL2's library is in, where the linker does not look there by
-itself (`sdl2-config --libs` prints it); the library's `%link "SDL2"` does
-the rest.  SDL2 itself is not part of p8p8: install it as the system has it
-(`brew install sdl2`, `apt install libsdl2-dev`).
+That builds a program for the machine p8c runs on (it is the `llvm64`
+target) with this directory's modules before the host's own, and links
+SDL2, which it finds by asking `pkg-config` or `sdl2-config`.  SDL2 itself
+is not part of p8p8: install it as the system has it (`brew install sdl2`,
+`apt install libsdl2-dev`).  The target is a file like a machine's,
+`targets/host/target.properties`: `cpu = llvm64` and the words for the link
+command.  Not on Windows yet: there the long form is needed,
+`-target llvm64 -srcdirs <lib>/targets/host -Xlink -L<SDL2's directory>`.
 
 | Module | What |
 |---|---|

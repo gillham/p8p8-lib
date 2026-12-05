@@ -134,8 +134,9 @@ nothing more is claimed for those.
   `host_font.p8` is made from it by p8p8's `tools/hostfont.py`),
   `host_tiles` (two layers of tiles), `host_input` (controllers and keys
   as pads), `host_audio` (voices; its mixer is `host_audio.c`, compiled
-  with the program) and `host_save` (slots of saved data).  SDL2 underneath.  It is not
-  a target with a name yet: `-target llvm64 -srcdirs <lib>/targets/host`.
+  with the program) and `host_save` (slots of saved data).  SDL2 underneath.  `-target
+  host`: its `target.properties` says `cpu = llvm64`, a program for the
+  machine p8c runs on with this directory's modules first.
   See [docs/host.md](docs/host.md).
 - `targets/llvm64`, `llvm32`, `llvm16`: the library of the LLVM targets.
 - `sys.entropy()` in every `targets/*/syslib.p8`: a `uword` to seed the
