@@ -22,11 +22,13 @@ the rest.  SDL2 itself is not part of p8p8: install it as the system has it
 | `textio` | `txt`: a text screen in the window, for a program that keeps to `txt` with no change |
 | `host_tiles` | the picture as two layers of 8 by 8 tiles over a backdrop colour |
 | `host_input` | game controllers and the keyboard as pads |
+| `host_audio` | sixteen voices set like a sound chip's registers |
+| `host_save` | numbered slots of saved data |
 
 This is a first version.  It was run on macOS (arm64) with SDL 2.32 (as
 SDL3's compatibility library), with and without a display; a controller was
-tried by hand.  Not on Linux, not on Windows.  There is no sound yet, no
-sprites and no saved data.
+tried by hand.  Not on Linux, not on Windows.  The sound was checked by its
+samples and with SDL's dummy driver, not by ear.  There are no sprites.
 
 ## The window, the picture and the clock (`host`)
 
@@ -194,6 +196,72 @@ its first use; controllers work without one.
 
 The module does not need `textio`.  `tests/hostsdk/pads.p8` with an
 argument shows the pads live; one controller was tried with it.
+
+## Sound (`host_audio`)
+
+Sixteen voices that the program sets as it would set a sound chip's
+registers, usually once a frame: a wave, a pitch, a volume.  A song or
+effects player written for a SID or the like stays as it is and calls this
+at the bottom.
+
+```
+void host_audio.init()
+host_audio.voice(0, host_audio.PULSE, 440, 12)      ; voice, wave, hertz, volume 0-15
+...
+host_audio.voice(0, host_audio.PULSE, 440, 0)       ; volume 0: let go
+```
+
+| Routine | What |
+|---|---|
+| `init() -> bool` | opens the machine's sound; false when it has none (the other routines then do nothing that is heard) |
+| `voice(v, wave, hz, volume)` | wave `PULSE`, `SAW`, `TRIANGLE` or `NOISE`; pitch in hertz; volume 0 to 15 |
+| `voice_fine(v, wave, hz16, volume)` | the pitch in 16ths of a hertz (a `long`), for notes: the A above middle C is 7040 |
+| `width(v, duty)` | a pulse's width: 128 is a square |
+| `release(v, frames)` | how long the voice takes to fade when it is let go, in 60ths of a second (2 at the start) |
+| `master(volume)` | the volume of everything, 0 to 15 |
+| `silence()` | every voice let go |
+| `render(samples, count)` | samples made on the spot (signed words, `RATE` = 44100 a second) when `init()` was not called: for a test or a file |
+
+A voice with volume 0 fades over its release time, as the wave and at the
+pitch it had, whatever that call names.  A voice comes up and changes its
+volume within two thousandths of a second.  So nothing clicks, also when
+many voices stop in the same frame.  For `NOISE` the pitch is how many new
+random levels there are a second: thousands hiss, hundreds rumble.  One
+voice at full volume is a fifth of what the output holds; more than five
+loud voices at once are clipped.
+
+The samples are made on a thread of their own, so the sound goes on while
+the program computes or waits.  That part is C: `host_audio.c` beside the
+module, which the module names with `%link "host_audio.c"` and clang
+compiles with the program.  Nothing needs to be installed or named for it.
+
+`tests/hostsdk/sound.p8` with an argument plays a scale and a burst of
+noise.
+
+## Saved data (`host_save`)
+
+As a console has it: numbered slots of bytes.
+
+```
+if host_save.read(0, &scores, sizeof(scores)) != sizeof(scores) ...    ; nothing saved yet
+if not host_save.write(0, &scores, sizeof(scores)) ...                 ; could not be saved
+```
+
+| Routine | What |
+|---|---|
+| `read(slot, buffer, size) -> uword` | up to `size` bytes; how many there were, 0 for a slot that was never written |
+| `write(slot, buffer, size) -> bool` | the slot's new contents |
+| `erase(slot)` | as if never written |
+| `program("name")` | the name of the program's directory, when it should not be the program file's |
+| `directory("path")` | the slots go in this directory instead (`""`: the current one) |
+| `where()` | the directory, to tell the user |
+
+A slot is the file `slot<n>.sav` in the directory the system has for a
+program's data and this user (`~/Library/Application Support/p8p8/<name>/`
+on macOS; SDL's `SDL_GetPrefPath` says where), `<name>` being the program
+file's name.  A slot is written whole to another file and then put in the
+old one's place, so a program that is stopped while it saves leaves the old
+data.
 
 ## Character sets and the font
 
