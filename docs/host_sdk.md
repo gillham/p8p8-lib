@@ -29,9 +29,11 @@ command.  Not on Windows yet: there the long form is needed,
 | `host_save` | numbered slots of saved data |
 
 This is a first version.  It was run on macOS (arm64) with SDL 2.32 (as
-SDL3's compatibility library), with and without a display; a controller was
-tried by hand.  Not on Linux, not on Windows.  The sound was checked by its
-samples and with SDL's dummy driver, not by ear.  There are no sprites.
+SDL3's compatibility library), with a window, a controller and the sound
+tried by hand, and on Linux (x86-64, Debian 13, SDL 2.32) without a
+display: there the tests of `make hostsdk` give what they give on macOS,
+picture for picture.  Not with a window on Linux, and not on Windows.
+There are no sprites.
 
 ## The window, the picture and the clock (`host`)
 
