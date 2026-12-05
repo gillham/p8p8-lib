@@ -58,7 +58,8 @@ a palette, so a fade or a cycle of colours is a few `set_palette` calls.
 
 The person at the keyboard can change to the whole screen and back at any
 time, whatever the program does: Alt and Enter (Command and Enter on a
-Mac), or F11.  `P8P8_HOST_FULLSCREEN=1` in the environment starts a program
+Mac), or F11.  The window can also be resized and maximised with the
+mouse, by its edges and its title bar's buttons.  `P8P8_HOST_FULLSCREEN=1` in the environment starts a program
 that way.  The picture keeps its shape and its sharp pixels: it is enlarged
 by the largest whole number that fits.  `host.fullscreen()` is for a game
 that offers the choice in a menu of its own.

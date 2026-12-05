@@ -48,6 +48,7 @@ host {
     extsub SDL_RenderSetLogicalSize(pointer renderer, long w, long h) -> long
     extsub SDL_RenderSetIntegerScale(pointer renderer, long enable) -> long
     extsub SDL_SetWindowFullscreen(pointer window, long flags) -> long
+    extsub SDL_GetWindowFlags(pointer window) -> long
     extsub SDL_ShowCursor(long toggle) -> long
     extsub SDL_PollEvent(pointer event) -> long
     extsub SDL_WaitEventTimeout(pointer event, long timeout) -> long
@@ -63,6 +64,9 @@ host {
     const long SDL_INIT_VIDEO = $20
     const long SDL_WINDOWPOS_CENTERED = $2fff0000
     const long SDL_WINDOW_SHOWN = 4
+    const long SDL_WINDOW_RESIZABLE = $20
+    const long SDL_WINDOW_FULLSCREEN = 1
+    const long SDL_WINDOWEVENT = $200
     const long SDL_WINDOW_FULLSCREEN_DESKTOP = $1001
     const long SDL_RENDERER_ACCELERATED = 2
     const long SDL_RENDERER_PRESENTVSYNC = 4
@@ -125,7 +129,7 @@ host {
             clear(0)
         }
         window = SDL_CreateWindow(window_title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                  width as long * scale_x, height as long * scale_y, SDL_WINDOW_SHOWN)
+                                  width as long * scale_x, height as long * scale_y, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE)
         if window == 0
             failed("SDL_CreateWindow")
         vsynced = true
@@ -389,6 +393,11 @@ host {
     sub one_event() {
         ; -- what the event in the buffer means
         long kind = peekl(&event)
+        if kind == SDL_WINDOWEVENT {
+            ; (the window was resized, uncovered or made the whole screen: it is drawn again)
+            changed = true
+            return
+        }
         if kind == SDL_QUIT {
             quit = true
             if quit_exits
@@ -407,6 +416,8 @@ host {
             uword mods = peekw(&event + 24)
             ; Alt or Command with Enter, and F11: the whole screen, or the window again
             if (sym == 13 and mods & $0f00 != 0) or sym == $40000044 {
+                ; (as the window is now: its title bar's button may have changed it meanwhile)
+                full_screen = SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN != 0
                 fullscreen(not full_screen)
                 return
             }
