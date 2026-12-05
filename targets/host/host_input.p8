@@ -11,6 +11,7 @@
 ; first free place, one that is pulled out leaves its place empty.  The keyboard is added to pad 0
 ; (keys_pad says to which, or 255 for none): the arrow keys, Z or the space bar for A, X for B,
 ; A and S for X and Y, the enter key for START, the escape key for SELECT, Q and W for L and R.
+; (Enter with Alt or Command changes to the whole screen and back, and is not START then.)
 ; The keyboard needs a window (txt makes one at its first use); controllers do not.
 
 %import host
@@ -66,6 +67,11 @@ host_input {
     const ubyte KEY_LCTRL = 224
     const ubyte KEY_LSHIFT = 225
     const ubyte KEY_LALT = 226
+    const ubyte KEY_LGUI = 227          ; the Command key, the Windows key
+    const ubyte KEY_RCTRL = 228
+    const ubyte KEY_RSHIFT = 229
+    const ubyte KEY_RALT = 230
+    const ubyte KEY_RGUI = 231
 
     ; ---- SDL2, what is used of it ----
     extsub SDL_InitSubSystem(long flags) -> long
@@ -91,6 +97,7 @@ host_input {
     bool started
     ubyte until_scan                    ; update() looks for new controllers now and then
     ^^ubyte keyboard                    ; SDL's table of keys held, by scancode
+    bool enter_taken                    ; Enter went down with Alt or Command and is still held
 
     ; SDL's button numbers for the bits from A on: A B X Y START BACK(select) L R GUIDE and the sticks
     ubyte[] button_of = [0, 1, 2, 3, 6, 4, 9, 10, 5, 7, 8]
@@ -204,6 +211,14 @@ host_input {
                     }
                     if keyboard[KEY_SPACE] != 0
                         held |= A
+                    ; Enter with Alt or Command is the key for the whole screen (host.p8) and not
+                    ; START: not while one of them is down, and not until Enter has been let go
+                    if keyboard[KEY_ENTER] == 0
+                        enter_taken = false
+                    else if keyboard[KEY_LALT] != 0 or keyboard[KEY_RALT] != 0 or keyboard[KEY_LGUI] != 0 or keyboard[KEY_RGUI] != 0
+                        enter_taken = true
+                    if enter_taken
+                        held &= ~START
                 }
             }
             pressed[place] = held & ~pads[place]

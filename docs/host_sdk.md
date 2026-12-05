@@ -203,8 +203,10 @@ The buttons are SDL's game controller buttons, so A is the lower one of the
 four whatever the controller prints on it.  The left stick counts as the
 direction pad as well.  The keyboard is added to pad 0: the arrow keys, Z or
 the space bar for A, X for B, A and S for X and Y, enter for START, escape
-for SELECT, Q and W for L and R.  It needs a window, which `txt` makes at
-its first use; controllers work without one.
+for SELECT, Q and W for L and R.  Enter with Alt or Command is the key for
+the whole screen and is not START, until Enter has been let go.  The
+keyboard needs a window, which `txt` or `host_tiles` makes; controllers
+work without one.
 
 The module does not need `textio`.  `tests/hostsdk/pads.p8` with an
 argument shows the pads live; one controller was tried with it.
