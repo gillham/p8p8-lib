@@ -17,8 +17,8 @@ the rest.  SDL2 itself is not part of p8p8: install it as the system has it
 (`brew install sdl2`, `apt install libsdl2-dev`).
 
 This is a first version.  It was run on macOS (arm64) with SDL 2.32, with
-and without a display; not on Linux, not on Windows.  There is no sound and
-no joystick yet.
+and without a display; not on Linux, not on Windows.  There is no sound
+yet.
 
 ## The screen
 
@@ -78,6 +78,42 @@ the keyboard layout gives it.  `input_line`, `input_chars`, `readln` and
 `prompt` read a line with a cursor; backspace takes a character back.
 `txt.typeahead("text")` puts keys in front of the keyboard's, for a test or
 an answer given ahead.
+
+## Controllers and the keyboard as pads (`sdl_input`)
+
+`%import sdl_input` gives a game what a console's library gives it: a word
+of buttons for each pad, read once a frame.
+
+```
+sdl_input.init()
+repeat {
+    sdl_input.update()
+    if sdl_input.pads[0] & sdl_input.LEFT != 0 ...
+    if sdl_input.pressed[0] & sdl_input.A != 0 ...      ; held now, not at the update before
+    sys.waitvsync()
+}
+```
+
+| Name | What |
+|---|---|
+| `init()` | looks for controllers; `update()` does it by itself the first time |
+| `update()` | reads everything; controllers that were plugged in since are given a place (looked for twice a second), one that is gone leaves its place empty |
+| `pads[0..3]`, `pressed[0..3]` | the buttons held, and those newly held: `UP DOWN LEFT RIGHT A B X Y START SELECT L R GUIDE LSTICK RSTICK` |
+| `connected(n)`, `count()`, `name(n)` | is a controller in the place, how many are there, and its name as SDL has it |
+| `axis(n, sdl_input.AXIS_LEFT_X)` | a stick's place, -32768 to 32767, or a trigger's (`AXIS_LEFT_Y`, `AXIS_RIGHT_X`, `AXIS_RIGHT_Y`, `AXIS_TRIGGER_LEFT`, `AXIS_TRIGGER_RIGHT`) |
+| `key(sdl_input.KEY_SPACE)` | is a key held, by its place on the keyboard (SDL's scancode; `KEY_A` + n for the letters) |
+| `keys_pad`, `stick_threshold` | the pad the keyboard is added to (0; 255 for none), and how far the left stick is pushed to count as a direction |
+
+The buttons are SDL's game controller buttons, so A is the lower one of the
+four whatever the controller prints on it.  The left stick counts as the
+direction pad as well.  The keyboard is added to pad 0: the arrow keys, Z or
+the space bar for A, X for B, A and S for X and Y, enter for START, escape
+for SELECT, Q and W for L and R.  It needs a window, which `txt` makes at
+its first use; controllers work without one.
+
+The module does not need `textio` and can be used with a window of the
+program's own.  It was run without a controller only (`tests/sdl/pads.p8`;
+with an argument that program shows the pads live).
 
 ## Character sets and the font
 
