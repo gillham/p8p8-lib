@@ -128,6 +128,11 @@ nothing more is claimed for those.
 
 ## What is here that is not upstream's
 
+- `targets/sdl`: p8p8's own: a `textio` for programs of the host that draws a
+  text screen into a window made by SDL2, with an 8x8 font of its own
+  (`font8x8.txt`; `sdl_font.p8` is made from it by p8p8's `tools/sdlfont.py`).
+  It is not a target with a name yet: `-target llvm64 -srcdirs <lib>/targets/sdl`.
+  See [docs/sdl.md](docs/sdl.md).
 - `targets/llvm64`, `llvm32`, `llvm16`: the library of the LLVM targets.
 - `sys.entropy()` in every `targets/*/syslib.p8`: a `uword` to seed the
   random generator with, another one at every call, mixed from what the
