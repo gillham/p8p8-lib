@@ -47,6 +47,8 @@ host {
     extsub SDL_PollEvent(pointer event) -> long
     extsub SDL_WaitEventTimeout(pointer event, long timeout) -> long
     extsub SDL_GetTicks() -> long
+    extsub SDL_GetPerformanceCounter() -> uquad
+    extsub SDL_GetPerformanceFrequency() -> uquad
     extsub SDL_Delay(long ms)
     extsub SDL_StartTextInput()
     extsub SDL_GetError() -> pointer
@@ -84,7 +86,8 @@ host {
     bool vsynced                    ; showing waits for the display
     bool colors_set
     long shown_at                   ; SDL_GetTicks() when the window was last drawn
-    long frame_at                   ; and when wait_frame() last came back
+    uquad frame_due                 ; when the frame wait_frame() waits for begins, by SDL's fine clock
+    uquad frame_step                ; a 60th of a second on that clock
     ubyte[EVENT_SIZE] event
     ubyte[64] keys                  ; typed and not yet read
     ubyte key_in
@@ -268,10 +271,25 @@ host {
                 present()
             events()
         }
-        long passed = SDL_GetTicks() - frame_at
-        if passed < 16
-            SDL_Delay(16 - passed)
-        frame_at = SDL_GetTicks()
+        ; The frames are a 60th of a second apart by a clock that runs on from frame to frame, so
+        ; that what a wait sleeps too long is not added to every frame: the next deadline is the
+        ; last one and a 60th, not now and a 60th.  A program that fell more than a few frames
+        ; behind (it was stopped, or a frame took long) starts its clock anew instead of
+        ; hurrying after it.
+        uquad now = SDL_GetPerformanceCounter()
+        if frame_step == 0
+            frame_step = SDL_GetPerformanceFrequency() / 60
+        if frame_due == 0 or now > frame_due + frame_step * 4
+            frame_due = now
+        frame_due += frame_step
+        if now < frame_due {
+            ; (the sleep is asked to end a little early, and the rest is waited for in small steps)
+            long left = ((frame_due - now) * 1000 / (frame_step * 60)) as long
+            if left > 2
+                SDL_Delay(left - 2)
+            while SDL_GetPerformanceCounter() < frame_due
+                SDL_Delay(0)
+        }
         frame++
     }
 

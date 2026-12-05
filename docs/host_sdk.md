@@ -43,7 +43,7 @@ a palette, so a fade or a cycle of colours is a few `set_palette` calls.
 | Name | What |
 |---|---|
 | `host.title("...")` | the window's title |
-| `host.wait_frame()` | shows the picture if it changed, looks at the window's events and waits for the next 60th of a second; a game's loop calls it once a turn (`sys.waitvsync()` is the same) |
+| `host.wait_frame()` | shows the picture if it changed, looks at the window's events and waits for the next 60th of a second; a game's loop calls it once a turn (`sys.waitvsync()` is the same).  The frames are paced by a clock that runs on from one to the next, so sixty of them are a second whatever each turn took; a program that fell more than four frames behind starts the clock anew |
 | `host.frame` | counts those frames, and wraps |
 | `host.present()`, `host.refresh()` | show the picture now; show it if it changed and 1/60 s has passed (for a long computation) |
 | `host.set_palette(index, $rrggbb)`, `host.load_palette(first, count, table)` | colours; the table has three bytes each |
