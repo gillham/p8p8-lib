@@ -1,5 +1,5 @@
 ; Saved data of the host library, as a console has it: numbered slots of bytes, not files with names
-; (see docs/host.md).
+; (see docs/host_sdk.md).
 ;
 ;     if host_save.read(0, &scores, sizeof(scores)) != sizeof(scores) ...     ; nothing there yet
 ;     if not host_save.write(0, &scores, sizeof(scores)) ...

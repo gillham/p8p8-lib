@@ -1,5 +1,5 @@
 ; Sound of the host library: sixteen voices that the program sets, as a sound chip's registers are set,
-; usually once a frame (see docs/host.md).  A voice has a wave, a pitch and a volume; volume 0 lets it go.
+; usually once a frame (see docs/host_sdk.md).  A voice has a wave, a pitch and a volume; volume 0 lets it go.
 ;
 ;     host_audio.init()
 ;     host_audio.voice(0, host_audio.PULSE, 440, 12)       ; the A above middle C

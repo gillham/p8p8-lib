@@ -137,7 +137,7 @@ nothing more is claimed for those.
   with the program) and `host_save` (slots of saved data).  SDL2 underneath.  `-target
   host`: its `target.properties` says `cpu = llvm64`, a program for the
   machine p8c runs on with this directory's modules first.
-  See [docs/host.md](docs/host.md).
+  See [docs/host_sdk.md](docs/host_sdk.md).
 - `targets/llvm64`, `llvm32`, `llvm16`: the library of the LLVM targets.
 - `sys.entropy()` in every `targets/*/syslib.p8`: a `uword` to seed the
   random generator with, another one at every call, mixed from what the

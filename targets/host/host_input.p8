@@ -1,4 +1,4 @@
-; Game controllers and the keyboard as pads, for programs of the host library (see docs/host.md).
+; Game controllers and the keyboard as pads, for programs of the host library (see docs/host_sdk.md).
 ; A pad is a word of buttons that are held, read once a frame:
 ;
 ;     host_input.init()

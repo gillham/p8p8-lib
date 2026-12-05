@@ -1,4 +1,4 @@
-; The host's picture as tiles: two layers of cells of 8 by 8 pixels over a backdrop colour (see docs/host.md).
+; The host's picture as tiles: two layers of cells of 8 by 8 pixels over a backdrop colour (see docs/host_sdk.md).
 ; A cell has a tile and a colour.  A tile is 64 bytes, a byte a pixel:
 ;     0        nothing: the layer below shows, or the backdrop
 ;     255      the cell's colour (so one tile is drawn in any colour)

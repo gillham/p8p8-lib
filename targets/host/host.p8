@@ -3,7 +3,7 @@
 ; (a text screen), and more to come.  SDL2 makes the window; nothing of SDL shows in what a program calls.
 ; A program is built for the llvm64 target with this directory before the library's own:
 ;     p8c -target llvm64 -srcdirs <lib>/targets/host [-Xlink -L<where SDL2 is>] program.p8
-; See docs/host.md.
+; See docs/host_sdk.md.
 
 %import fileio
 %import strings
