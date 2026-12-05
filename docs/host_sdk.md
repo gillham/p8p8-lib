@@ -45,7 +45,7 @@ a palette, so a fade or a cycle of colours is a few `set_palette` calls.
 | `host.title("...")` | the window's title |
 | `host.wait_frame()` | shows the picture if it changed, looks at the window's events and waits for the next 60th of a second; a game's loop calls it once a turn (`sys.waitvsync()` is the same).  The frames are paced by a clock that runs on from one to the next, so sixty of them are a second whatever each turn took; a program that fell more than four frames behind starts the clock anew |
 | `host.frame` | counts those frames, and wraps |
-| `host.present()`, `host.refresh()` | show the picture now; show it if it changed and 1/60 s has passed (for a long computation) |
+| `host.present()`, `host.refresh()` | show the picture now; show it if it changed and 1/60 s has passed (for a long computation).  A loop that calls `wait_frame()` needs neither: `present()` waits for the display too, so both in one turn halve the pace |
 | `host.set_palette(index, $rrggbb)`, `host.load_palette(first, count, table)` | colours; the table has three bytes each |
 | `host.size(width, height, scale_x, scale_y)` | the picture's size (at most 640 by 400) and the window's enlargement; `txt` sets it for its screen |
 | `host.pixels`, `host.width`, `host.height`, `host.changed` | the picture itself, for a program that draws its own pixels (set `changed`) |
@@ -324,7 +324,8 @@ For tests that press buttons and look at the program's variables, as an
 emulator's test harness does with a console's program: with
 `P8P8_HOST_SCRIPT` in the environment naming a file, the program runs by
 that file and not by the clock.  `host.wait_frame()` does not wait and
-shows nothing (thousands of frames go by in a second), the pads of
+shows nothing, nor does `host.present()` (thousands of frames go by in a
+second), the pads of
 `host_input` are what the file says, and `sys.wait` counts frames.  After
 every frame the bytes the file asks for are written, in decimal, as a line
 of the file that `P8P8_HOST_LOG` names.

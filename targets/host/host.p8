@@ -221,7 +221,15 @@ host {
     }
 
     sub present() {
-        ; -- the window shows the picture as it is now
+        ; -- the window shows the picture as it is now.  (wait_frame() does this by itself: a game's
+        ;    loop that calls both waits for the display twice a turn.)
+        if not script_asked
+            script_start()
+        if scripted {
+            ; (a run by a script shows nothing and takes no time)
+            changed = false
+            return
+        }
         ready()
         long n = width as long * height
         ^^ubyte from = pixels
