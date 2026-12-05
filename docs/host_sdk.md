@@ -16,8 +16,19 @@ SDL2, which it finds by asking `pkg-config` or `sdl2-config`.  SDL2 itself
 is not part of p8p8: install it as the system has it (`brew install sdl2`,
 `apt install libsdl2-dev`).  The target is a file like a machine's,
 `targets/host/target.properties`: `cpu = llvm64` and the words for the link
-command.  Not on Windows yet: there the long form is needed,
-`-target llvm64 -srcdirs <lib>/targets/host -Xlink -L<SDL2's directory>`.
+command.
+
+On Windows SDL2 is its development package for Visual C
+(`SDL2-devel-<version>-VC.zip` of SDL's releases), unpacked anywhere.
+`SDL2_DIR` in the environment names that folder for `-target host`, and
+`SDL2.dll` from its `lib\x64` must be beside the program or in the `PATH`
+when the program runs:
+
+```
+set SDL2_DIR=C:\SDL2
+set PATH=%SDL2_DIR%\lib\x64;%PATH%
+p8c -target host program.p8
+```
 
 | Module | What |
 |---|---|
@@ -30,10 +41,10 @@ command.  Not on Windows yet: there the long form is needed,
 
 This is a first version.  It was run on macOS (arm64) with SDL 2.32 (as
 SDL3's compatibility library), with a window, a controller and the sound
-tried by hand, and on Linux (x86-64, Debian 13, SDL 2.32) without a
-display: there the tests of `make hostsdk` give what they give on macOS,
-picture for picture.  Not with a window on Linux, and not on Windows.
-There are no sprites.
+tried by hand, and without a display on Linux (x86-64, Debian 13, SDL
+2.32.4) and on Windows 11 (x86-64, SDL 2.32.10): there the tests give what
+they give on macOS, picture for picture.  Not with a window or a sound
+device on Linux or Windows.  There are no sprites.
 
 ## The window, the picture and the clock (`host`)
 
@@ -375,5 +386,10 @@ keep a variable in a register where a `poke` does not reach it.
 `P8P8_HOST_SAVE` names the directory `host_save` uses, so that a test has
 slots of its own.  A run with the same script gives the same log.
 
+On Windows a program file has no symbols; ask the linker for a map,
+`-Xlink -Wl,-map:program.map`, and take the addresses from the third
+column of its lines.
+
 p8p8's `make hostsdk` does all of this with the programs of
-`tests/hostsdk/` and compares the pictures and the log.
+`tests/hostsdk/` and compares the pictures and the log;
+`tests\hostsdk-windows.cmd` is the same for Windows.
