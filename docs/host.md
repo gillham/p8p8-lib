@@ -20,12 +20,13 @@ the rest.  SDL2 itself is not part of p8p8: install it as the system has it
 |---|---|
 | `host` | the window, the picture and its palette, the frame clock, typed keys |
 | `textio` | `txt`: a text screen in the window, for a program that keeps to `txt` with no change |
+| `host_tiles` | the picture as two layers of 8 by 8 tiles over a backdrop colour |
 | `host_input` | game controllers and the keyboard as pads |
 
 This is a first version.  It was run on macOS (arm64) with SDL 2.32 (as
 SDL3's compatibility library), with and without a display; a controller was
-tried by hand.  Not on Linux, not on Windows.  There is no sound yet, and
-no tiles or sprites: the text screen is what draws.
+tried by hand.  Not on Linux, not on Windows.  There is no sound yet, no
+sprites and no saved data.
 
 ## The window, the picture and the clock (`host`)
 
@@ -48,6 +49,55 @@ a palette, so a fade or a cycle of colours is a few `set_palette` calls.
 | `host.getkey()`, `host.waitkey()`, `host.typeahead("...")` | typed keys, as `txt` has them |
 | `host.ticks_ms()`, `host.log("...")` | milliseconds since the start; a line for the terminal |
 | `host.save_bmp("name.bmp")` | the picture as a file |
+
+## Tiles (`host_tiles`)
+
+The picture of a game: cells of 8 by 8 pixels in two layers over a backdrop
+colour, as the Commander X16 has them.  Layer 0 is behind, layer 1 in
+front; where a tile of layer 1 has nothing, layer 0 shows, and where that
+has nothing, the backdrop.  So a playfield's grid goes on layer 0 once and
+everything that moves on layer 1, with no tile that has the grid drawn in.
+
+```
+host_tiles.init(40, 30)                     ; 320 by 240 pixels, three of the screen's for each
+host_tiles.load_1bpp(1, &shapes, 12)        ; tiles 1 to 12 from 8 bytes each
+host_tiles.backdrop(0)
+repeat {
+    host_tiles.put(1, x, y, 0, 0)           ; erase
+    ...
+    host_tiles.put(1, x, y, 3, 14)          ; tile 3 in colour 14
+    host.wait_frame()                       ; now the frame is seen
+}
+```
+
+A tile is 64 bytes, a byte a pixel: 0 is nothing, 255 is the cell's
+colour, and 1 to 254 are that palette entry whatever the cell's colour is.
+One tile of 255s is thus drawn in any colour, and a tile may have fixed
+colours beside it.  Tile 0 is empty until a program loads it; there are
+1024 tiles.
+
+| Routine | What |
+|---|---|
+| `init(columns, rows)` | the picture (at most 80 by 50 cells), empty, and its window |
+| `load(first, pixels, count)` | tiles from 64 bytes each |
+| `load_1bpp(first, bits, count)` | tiles from 8 bytes each: a set bit is the cell's colour |
+| `font(first)` | the library's font as 256 tiles: character `c` (CP437) is tile `first + c` |
+| `put(layer, x, y, tile, color)` | a cell |
+| `get(layer, x, y)`, `get_color(layer, x, y)` | what a cell has |
+| `fill(layer, x, y, w, h, tile, color)`, `clear(layer)` | a rectangle of cells; a whole layer empty |
+| `text(layer, x, y, color, "...")` | a string with the font's tiles (it loads the font at the top of the tiles if the program has not) |
+| `backdrop(color)` | the colour behind both layers |
+| `visible(false)` | the picture is the backdrop alone until `visible(true)`; what is put meanwhile is kept |
+
+What is put is in the picture at once but on the screen only when the
+frame is shown (`host.wait_frame()`, `host.present()`), so a turn that
+erases and draws again is never seen half done.  A cell that is put with
+the tile and colour it already has costs nothing.  The colours are the
+host's palette: `host.set_palette` and `host.load_palette`, also after the
+drawing.
+
+`tests/hostsdk/tiles.p8` shows all of it; with an argument its window stays
+and a ship moves with pad 0.
 
 ## The text screen (`txt`)
 

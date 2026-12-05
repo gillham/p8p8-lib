@@ -131,8 +131,9 @@ nothing more is claimed for those.
 - `targets/host`: p8p8's own: the host as a machine for games.  `host` (a
   window with a picture of palette colours, a frame clock), a `textio` that
   draws a text screen into it with an 8x8 font of its own (`font8x8.txt`;
-  `host_font.p8` is made from it by p8p8's `tools/hostfont.py`), and
-  `host_input` (controllers and keys as pads).  SDL2 underneath.  It is not
+  `host_font.p8` is made from it by p8p8's `tools/hostfont.py`),
+  `host_tiles` (two layers of tiles) and `host_input` (controllers and
+  keys as pads).  SDL2 underneath.  It is not
   a target with a name yet: `-target llvm64 -srcdirs <lib>/targets/host`.
   See [docs/host.md](docs/host.md).
 - `targets/llvm64`, `llvm32`, `llvm16`: the library of the LLVM targets.
