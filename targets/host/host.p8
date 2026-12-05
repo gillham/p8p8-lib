@@ -254,6 +254,15 @@ host {
     sub wait_frame() {
         ; -- the picture is shown if it changed, the window's events are looked at, and the next 60th of a
         ;    second is waited for: a game's loop calls this once a turn
+        if not script_asked
+            script_start()
+        if scripted {
+            ; (a run by a script takes no time and shows nothing: see the end of this block)
+            frame++
+            frames_run++
+            script_step()
+            return
+        }
         if window != 0 {
             if changed
                 present()
@@ -273,6 +282,8 @@ host {
 
     sub ticks_ms() -> long {
         ; -- thousandths of a second since the program began, for measuring
+        if scripted
+            return frames_run * 50 / 3
         return SDL_GetTicks()
     }
 
@@ -371,6 +382,244 @@ host {
         }
     }
 
+    ; ---- a run by a script, for tests ----
+    ;
+    ; With P8P8_HOST_SCRIPT in the environment naming a file, the program runs by that file and not
+    ; by the clock: wait_frame() does not wait and shows nothing, pads are what the file says, and
+    ; after every frame the bytes the file asks for are written to the file P8P8_HOST_LOG names.
+    ; A line of the script:
+    ;     anchor <address>                the address of host.frame as the program file has it (hex)
+    ;     watch <address> ...             bytes to write after every frame, by such addresses
+    ;     <frame> pad <n> <bits>          pad n holds these buttons (hex) from that frame on
+    ;     <frame> poke <address> <byte>   a byte of the program's memory (hex)
+    ;     <frame> end                     the log gets "crc <8 hex digits>" of the picture and its
+    ;                                     palette, and the program ends
+    ; Frames are counted in decimal from 1, the first wait_frame(); the lines are in their order.
+    ; The addresses are those of the program file's symbols (nm): the anchor tells where the
+    ; system has put the program this time.  Build the program with -O 0, so that every
+    ; variable is in memory when it is looked at.
+
+    extsub getenv(str name) -> pointer
+
+    bool script_asked
+    bool scripted
+    long frames_run
+    ^^ubyte script_at               ; the next line of the script
+    pointer log_file
+    uquad slide                     ; what is added to an address of the script
+    uquad[64] watched
+    ubyte watch_count
+    uword[4] test_pads              ; host_input takes its pads from here in such a run
+
+    sub script_start() {
+        script_asked = true
+        ^^ubyte name = getenv("P8P8_HOST_SCRIPT")
+        if name == 0 or name[0] == 0
+            return
+        pointer file = fileio.open(name, "rb")
+        if file == 0 {
+            log("P8P8_HOST_SCRIPT: the file cannot be read")
+            sys.exit(1)
+        }
+        ^^ubyte text = malloc(262144)
+        long length = 0
+        uword got
+        repeat {
+            got = fileio.read(file, text + length, 16384)
+            length += got
+            if got == 0 or length > 262144 - 16400
+                break
+        }
+        void fileio.close(file)
+        text[length] = 0
+        script_at = text
+        scripted = true
+        name = getenv("P8P8_HOST_LOG")
+        if name != 0 and name[0] != 0
+            log_file = fileio.open(name, "wb")
+        ; the lines before the first frame's
+        repeat {
+            skip_blank()
+            if @(script_at) == 'a' {
+                skip_word()
+                slide = (&frame as uquad) - number(16)
+            }
+            else if @(script_at) == 'w' {
+                skip_word()
+                repeat {
+                    while @(script_at) == ' '
+                        script_at++
+                    if @(script_at) < '0' or watch_count == 64
+                        break
+                    watched[watch_count] = number(16)
+                    watch_count++
+                }
+            }
+            else
+                break
+            next_line()
+        }
+    }
+
+    sub skip_blank() {
+        ; (to the next line that says something)
+        while @(script_at) == ' ' or @(script_at) == 10 or @(script_at) == 13 or @(script_at) == '#' {
+            if @(script_at) == '#'
+                next_line()
+            else
+                script_at++
+        }
+    }
+
+    sub skip_word() {
+        while @(script_at) > ' '
+            script_at++
+    }
+
+    sub next_line() {
+        while @(script_at) != 0 and @(script_at) != 10
+            script_at++
+        if @(script_at) == 10
+            script_at++
+    }
+
+    sub number(ubyte base) -> uquad {
+        uquad value = 0
+        ubyte digit
+        while @(script_at) == ' '
+            script_at++
+        repeat {
+            digit = @(script_at)
+            if digit >= '0' and digit <= '9'
+                digit -= '0'
+            else if base == 16 and digit >= 'a' and digit <= 'f'
+                digit -= 'a' - 10
+            else if base == 16 and digit >= 'A' and digit <= 'F'
+                digit -= 'A' - 10
+            else
+                break
+            value = value * base + digit
+            script_at++
+        }
+        return value
+    }
+
+    sub log_number(uquad value, ubyte digits) {
+        ; (hex, this many digits)
+        ubyte[17] text
+        ubyte k = digits
+        ubyte digit
+        text[digits] = 0
+        while k != 0 {
+            k--
+            digit = lsb(value) & 15
+            if digit < 10
+                text[k] = '0' + digit
+            else
+                text[k] = 'a' + digit - 10
+            value >>= 4
+        }
+        void fileio.write(log_file, &text, digits)
+    }
+
+    sub log_byte(ubyte value) {
+        ; (decimal, and a space)
+        ubyte[5] text
+        ubyte n = 0
+        if value >= 100 {
+            text[n] = '0' + value / 100
+            n++
+        }
+        if value >= 10 {
+            text[n] = '0' + (value / 10) % 10
+            n++
+        }
+        text[n] = '0' + value % 10
+        text[n + 1] = ' '
+        void fileio.write(log_file, &text, n + 2)
+    }
+
+    sub picture_crc() -> uquad {
+        ; -- the CRC-32 of the picture's pixels and then the palette, four bytes a colour, the low one first
+        uquad crc = $ffffffff
+        long n = width as long * height
+        ^^ubyte from = pixels
+        if pixels != 0 {
+            while n != 0 {
+                crc = crc_byte(crc, @(from))
+                from++
+                n--
+            }
+        }
+        uword k
+        for k in 0 to 255 {
+            long color = palette[k]
+            crc = crc_byte(crc, lsb(color))
+            crc = crc_byte(crc, lsb(color >> 8))
+            crc = crc_byte(crc, lsb(color >> 16))
+            crc = crc_byte(crc, lsb(color >> 24))
+        }
+        return crc ^ $ffffffff
+    }
+
+    sub crc_byte(uquad crc, ubyte value) -> uquad {
+        crc ^= value
+        repeat 8 {
+            if lsb(crc) & 1 != 0
+                crc = (crc >> 1) ^ $edb88320
+            else
+                crc >>= 1
+        }
+        return crc
+    }
+
+    sub script_step() {
+        ; -- the script's lines for this frame, then the watched bytes
+        ubyte k
+        ^^ubyte at
+        repeat {
+            skip_blank()
+            if @(script_at) == 0
+                break
+            ^^ubyte line = script_at
+            if number(10) > (frames_run as uquad) {
+                script_at = line
+                break
+            }
+            while @(script_at) == ' '
+                script_at++
+            if @(script_at) == 'p' and script_at[1] == 'a' {
+                skip_word()
+                k = lsb(number(16)) & 3
+                test_pads[k] = lsw(number(16) as long)
+            }
+            else if @(script_at) == 'p' {
+                skip_word()
+                at = (number(16) + slide) as ^^ubyte
+                @(at) = lsb(number(16))
+            }
+            else if @(script_at) == 'e' {
+                if log_file != 0 {
+                    void fileio.write(log_file, "crc ", 4)
+                    log_number(picture_crc(), 8)
+                    void fileio.write(log_file, "\n", 1)
+                    void fileio.close(log_file)
+                }
+                sys.exit(0)
+            }
+            next_line()
+        }
+        if log_file != 0 {
+            if watch_count != 0 {
+                for k in 0 to watch_count - 1 {
+                    at = (watched[k] + slide) as ^^ubyte
+                    log_byte(@(at))
+                }
+            }
+            void fileio.write(log_file, "\n", 1)
+        }
+    }
+
     ; ---- the picture as a file ----
 
     sub save_bmp(str filename) -> bool {
@@ -424,6 +673,13 @@ sys {
     ; The window is kept up to date while the program waits.
     sub wait(uword jiffies) {
         ; --- wait approximately the given number of jiffies (1/60th seconds)
+        if not host.script_asked
+            host.script_start()
+        if host.scripted {
+            repeat jiffies
+                host.wait_frame()
+            return
+        }
         long stop_at = host.SDL_GetTicks() + (jiffies as long * 1000) / 60
         if host.window == 0 {
             host.SDL_Delay((jiffies as long * 1000) / 60)

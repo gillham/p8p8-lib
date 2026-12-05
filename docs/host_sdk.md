@@ -312,9 +312,45 @@ ISO 8859-15 among them.
 The glyphs in the file were drawn for it; none is copied from a machine's
 ROM.
 
-## Testing without a display
+## Testing
 
 `SDL_VIDEODRIVER=dummy ./program` runs a program with no window at all; the
-screen is drawn all the same and `txt.save_bmp` writes it.  p8p8's
-`make hostsdk` does that with `tests/hostsdk/screen.p8` and compares the
-picture.
+picture is drawn all the same and `host.save_bmp` writes it.
+`SDL_AUDIODRIVER=dummy` does the same for the sound.
+
+### A run by a script
+
+For tests that press buttons and look at the program's variables, as an
+emulator's test harness does with a console's program: with
+`P8P8_HOST_SCRIPT` in the environment naming a file, the program runs by
+that file and not by the clock.  `host.wait_frame()` does not wait and
+shows nothing (thousands of frames go by in a second), the pads of
+`host_input` are what the file says, and `sys.wait` counts frames.  After
+every frame the bytes the file asks for are written, in decimal, as a line
+of the file that `P8P8_HOST_LOG` names.
+
+```
+anchor 0000000100010940                 the address of host.frame (hex)
+watch 00000001000080a0 00000001000080a1 bytes to log after every frame
+3 pad 0 8                               from frame 3 on pad 0 holds RIGHT (bits in hex)
+8 pad 0 0
+14 poke 00000001000080a0 5              a byte of the program's memory (hex)
+16 end                                  "crc <8 hex digits>" into the log, and the program ends
+```
+
+Frames count from 1, the first `wait_frame()`; a line's frame is the one
+after which it happens, and the lines are in their order.  The addresses
+are those of the program file's symbols, which `nm program` lists by the
+variables' Prog8 names (`main.ship_x`, with an underscore in front on
+macOS); `anchor` gives one of them so that the program knows where the
+system has put it this time.  Variables of a block have symbols, a
+subroutine's own do not.  The checksum is the CRC-32 of the picture's
+pixels and then of the palette.
+
+Build the program for such a run with `-O 0`: otherwise the optimiser may
+keep a variable in a register where a `poke` does not reach it.
+`P8P8_HOST_SAVE` names the directory `host_save` uses, so that a test has
+slots of its own.  A run with the same script gives the same log.
+
+p8p8's `make hostsdk` does all of this with the programs of
+`tests/hostsdk/` and compares the pictures and the log.

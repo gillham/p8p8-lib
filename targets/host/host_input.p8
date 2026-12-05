@@ -13,6 +13,7 @@
 ; A and S for X and Y, the enter key for START, the escape key for SELECT, Q and W for L and R.
 ; The keyboard needs a window (txt makes one at its first use); controllers do not.
 
+%import host
 %link "SDL2"
 
 host_input {
@@ -136,6 +137,17 @@ host_input {
 
     sub update() {
         ; -- the pads as they are now; once a frame
+        ubyte place
+        if not host.script_asked
+            host.script_start()
+        if host.scripted {
+            ; (a run by a script, for tests: the pads are the script's)
+            for place in 0 to PADS - 1 {
+                pressed[place] = host.test_pads[place] & ~pads[place]
+                pads[place] = host.test_pads[place]
+            }
+            return
+        }
         if not started
             init()
         SDL_PumpEvents()
@@ -145,7 +157,6 @@ host_input {
             scan()
         }
         until_scan--
-        ubyte place
         ubyte k
         uword held
         uword bit

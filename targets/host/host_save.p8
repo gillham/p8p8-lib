@@ -19,6 +19,7 @@ host_save {
     %option ignore_unused
 
     extsub SDL_GetPrefPath(str organisation, str application) -> pointer
+    extsub getenv(str name) -> pointer
 
     ubyte[200] folder               ; where the slots are, with its last separator; empty: not known yet
     ubyte[64] app_name
@@ -57,6 +58,12 @@ host_save {
         ; -- the directory, asked of the system the first time
         if chosen or folder[0] != 0
             return
+        ; (a test names the directory: P8P8_HOST_SAVE in the environment)
+        ^^ubyte named = getenv("P8P8_HOST_SAVE")
+        if named != 0 and named[0] != 0 {
+            directory(named)
+            return
+        }
         if app_name[0] == 0 {
             ; the program's own name: what follows the last separator of how it was started, without .exe
             ^^ubyte whole = sys.argv(0)
