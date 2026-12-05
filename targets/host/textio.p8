@@ -1,15 +1,13 @@
-; Prog8 definitions for the Text I/O routines of the sdl library: a text screen in a window of its own, which SDL2
-; makes.  The screen is a grid of cells, a character and two colours each, drawn with an 8x8 font (sdl_font);
-; the character set is a page of 256 glyphs, CP437 unless the program chooses another.  Keys come from the window.
-; A program is built for the llvm64 target with this directory before the library's own:
-;     p8c -target llvm64 -srcdirs <lib>/targets/sdl [-Xlink -L<where SDL2 is>] program.p8
+; Prog8 definitions for the Text I/O routines of the host library (see host.p8): a text screen in the host's
+; window.  The screen is a grid of cells, a character and two colours each, drawn with an 8x8 font (host_font)
+; into the host's picture; the character set is a page of 256 glyphs, CP437 unless the program chooses another.
+; Keys come from the window.
+;     p8c -target llvm64 -srcdirs <lib>/targets/host [-Xlink -L<where SDL2 is>] program.p8
 ; txt.print_f is not here: as on the other targets, it comes with the floats module.
 
 %import conv
-%import fileio
-%import strings
-%import sdl_font
-%link "SDL2"
+%import host
+%import host_font
 
 txt {
 %option no_symbol_prefixing, ignore_unused
@@ -58,41 +56,6 @@ txt {
     const ubyte COLOR_YELLOW = 14
     const ubyte COLOR_WHITE = 15
 
-    ; ---- SDL2, what is used of it ----
-    extsub SDL_Init(long flags) -> long
-    extsub SDL_Quit()
-    extsub SDL_CreateWindow(str title, long x, long y, long w, long h, long flags) -> pointer
-    extsub SDL_DestroyWindow(pointer window)
-    extsub SDL_SetWindowTitle(pointer window, str title)
-    extsub SDL_CreateRenderer(pointer window, long index, long flags) -> pointer
-    extsub SDL_DestroyRenderer(pointer renderer)
-    extsub SDL_CreateTexture(pointer renderer, long format, long access, long w, long h) -> pointer
-    extsub SDL_DestroyTexture(pointer texture)
-    extsub SDL_UpdateTexture(pointer texture, pointer rect, pointer pixels, long pitch) -> long
-    extsub SDL_RenderClear(pointer renderer) -> long
-    extsub SDL_RenderCopy(pointer renderer, pointer texture, pointer srcrect, pointer dstrect) -> long
-    extsub SDL_RenderPresent(pointer renderer)
-    extsub SDL_PollEvent(pointer event) -> long
-    extsub SDL_WaitEventTimeout(pointer event, long timeout) -> long
-    extsub SDL_GetTicks() -> long
-    extsub SDL_Delay(long ms)
-    extsub SDL_StartTextInput()
-    extsub SDL_GetError() -> pointer
-    extsub malloc(quad size) -> pointer
-
-    const long SDL_INIT_VIDEO = $20
-    const long SDL_WINDOWPOS_CENTERED = $2fff0000
-    const long SDL_WINDOW_SHOWN = 4
-    const long SDL_RENDERER_ACCELERATED = 2
-    const long SDL_RENDERER_PRESENTVSYNC = 4
-    const long SDL_PIXELFORMAT_ARGB8888 = $16362004
-    const long SDL_TEXTUREACCESS_STREAMING = 1
-    const long SDL_QUIT = $100
-    const long SDL_KEYDOWN = $300
-    const long SDL_TEXTINPUT = $303
-    ; (an event: its kind in the first four bytes; a key's code at 20, its modifiers at 24; typed text from 12)
-    const ubyte EVENT_SIZE = 64
-
     ; ---- the screen ----
     ubyte columns = DEFAULT_WIDTH
     ubyte lines = DEFAULT_HEIGHT
@@ -103,142 +66,84 @@ txt {
     ubyte text_color = COLOR_LIGHT_GREY
     ubyte back_color = COLOR_BLACK
     bool reversed
-    ^^ubyte glyphs = &sdl_font.cp437
-    long[16] palette = [$ff000000, $ff0000aa, $ff00aa00, $ff00aaaa, $ffaa0000, $ffaa00aa, $ffaa5500, $ffaaaaaa,
-                        $ff555555, $ff5555ff, $ff55ff55, $ff55ffff, $ffff5555, $ffff55ff, $ffffff55, $ffffffff]
-
-    ; ---- the window ----
-    pointer window
-    pointer renderer
-    pointer texture
-    pointer pixels                  ; a row of the screen after the other, four bytes a pixel: $ffrrggbb
-    bool changed                    ; the pixels are not what the window shows
-    bool vsynced                    ; presenting waits for the display
-    long shown_at                   ; SDL_GetTicks() when the window was last drawn
-    ubyte[EVENT_SIZE] event
-    ubyte[64] keys                  ; typed and not yet read
-    ubyte key_in
-    ubyte key_out
-    str window_title = "p8p8" + "\x00" * 60
+    ^^ubyte glyphs = &host_font.cp437
+    bool started                    ; the host's picture has the screen's size
 
     sub ready() {
-        ; -- the window, made at the first use of the screen
-        if window != 0
+        ; -- the window in the screen's size, at the first use of the screen
+        if started
             return
-        if SDL_Init(SDL_INIT_VIDEO) != 0
-            failed("SDL_Init")
-        if pixels == 0
-            pixels = malloc(MAX_WIDTH as quad * 8 * MAX_HEIGHT * 8 * 4)
+        started = true
         ; (whole pixels of the same size: 80 columns are half as wide as they are high, as on the PC's screen)
-        long scale_x = 3
-        long scale_y = 3
+        ubyte scale_x = 3
+        ubyte scale_y = 3
         if columns > 40 {
             scale_x = 2
             scale_y = 2
             if lines <= 30
                 scale_y = 4
         }
-        window = SDL_CreateWindow(window_title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                  columns as long * 8 * scale_x, lines as long * 8 * scale_y, SDL_WINDOW_SHOWN)
-        if window == 0
-            failed("SDL_CreateWindow")
-        vsynced = true
-        renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC)
-        if renderer == 0 {
-            vsynced = false
-            renderer = SDL_CreateRenderer(window, -1, 0)
-        }
-        if renderer == 0
-            failed("SDL_CreateRenderer")
-        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                    columns as long * 8, lines as long * 8)
-        if texture == 0
-            failed("SDL_CreateTexture")
-        SDL_StartTextInput()
+        host.size(columns as uword * 8, lines as uword * 8, scale_x, scale_y)
+        host.ready()
         erase()
-    }
-
-    extsub write(long descriptor, pointer data, quad count) -> quad
-
-    sub failed(str what) {
-        ; (to the terminal the program was started from: there is no window to say it in)
-        ^^ubyte text = SDL_GetError()
-        void write(2, what, strings.length(what))
-        void write(2, ": ", 2)
-        void write(2, text, strings.length(text))
-        void write(2, "\n", 1)
-        sys.exit(1)
     }
 
     sub screen(ubyte new_columns, ubyte new_lines) {
         ; -- another size of the screen (at most 80 by 50), cleared; the window is made anew
         if new_columns == 0 or new_columns > MAX_WIDTH or new_lines == 0 or new_lines > MAX_HEIGHT
             return
-        if window != 0 {
-            SDL_DestroyTexture(texture)
-            SDL_DestroyRenderer(renderer)
-            SDL_DestroyWindow(window)
-            window = 0
-        }
         columns = new_columns
         lines = new_lines
+        started = false
         ready()
     }
 
     sub title(str text) {
-        ; -- the window's title (at most 63 characters)
-        ubyte k = 0
-        while text[k] != 0 and k < 63 {
-            window_title[k] = text[k]
-            k++
-        }
-        window_title[k] = 0
-        if window != 0
-            SDL_SetWindowTitle(window, window_title)
+        ; -- the window's title: host.title()
+        host.title(text)
     }
 
     sub page(ubyte number) {
         ; -- the character set that cells are drawn from, from now on and for what is on the screen already
         if number == PAGE_ISO
-            glyphs = &sdl_font.iso
+            glyphs = &host_font.iso
         else
-            glyphs = &sdl_font.cp437
+            glyphs = &host_font.cp437
         redraw()
     }
 
     sub set_palette(ubyte index, long rgb) {
-        ; -- one of the 16 colours as $rrggbb, for what is on the screen already too
-        palette[index & 15] = rgb | $ff000000
-        redraw()
+        ; -- one of the colours as $rrggbb: host.set_palette()
+        host.set_palette(index, rgb)
     }
 
     sub draw(ubyte col, ubyte row) {
         ; -- a cell's 64 pixels from its character and colours
         uword at = row as uword * MAX_WIDTH + col
-        long ink = palette[colors[at] & 15]
-        long paper = palette[colors[at] >> 4]
+        ubyte ink = colors[at] & 15
+        ubyte paper = colors[at] >> 4
         ^^ubyte glyph = glyphs + (chars[at] as uword) * 8
-        pointer first = pixels + (row as long * 8 * columns + col) * 32
+        ^^ubyte first = host.pixels + (row as long * 8 * columns + col) * 8
         ubyte y
         ubyte bits
         for y in 0 to 7 {
             bits = glyph[y]
-            pointer p = first
+            ^^ubyte p = first
             repeat 8 {
                 if bits & $80 != 0
-                    pokel(p, ink)
+                    @(p) = ink
                 else
-                    pokel(p, paper)
+                    @(p) = paper
                 bits <<= 1
-                p += 4
+                p++
             }
-            first += columns as long * 32
+            first += columns as uword * 8
         }
-        changed = true
+        host.changed = true
     }
 
     sub redraw() {
-        if window == 0
+        if not started
             return
         ubyte col
         ubyte row
@@ -268,86 +173,14 @@ txt {
         cursor_row = 0
     }
 
-    sub show() {
-        ; -- the window is drawn from the pixels now
-        ready()
-        void SDL_UpdateTexture(texture, 0, pixels, columns as long * 32)
-        void SDL_RenderClear(renderer)
-        void SDL_RenderCopy(renderer, texture, 0, 0)
-        SDL_RenderPresent(renderer)
-        changed = false
-        shown_at = SDL_GetTicks()
-    }
-
     sub refresh() {
-        ; -- what has changed is shown, at most 60 times a second, and the window's events are looked at:
-        ;    a program that computes for long without printing or reading keys calls this now and then
-        if window == 0
-            return
-        if SDL_GetTicks() - shown_at >= 16 {
-            if changed
-                show()
-            else
-                shown_at = SDL_GetTicks()
-            events()
-        }
-    }
-
-    sub key_put(ubyte key) {
-        ubyte next = (key_in + 1) & 63
-        if next != key_out {
-            keys[key_in] = key
-            key_in = next
-        }
+        ; -- what has changed is shown and the window's events are looked at: host.refresh()
+        host.refresh()
     }
 
     sub typeahead(str text) {
-        ; -- keys as if they had been typed (a test's, or an answer given ahead)
-        ubyte k = 0
-        while text[k] != 0 {
-            key_put(text[k])
-            k++
-        }
-    }
-
-    sub one_event() {
-        ; -- what the event in the buffer means
-        long kind = peekl(&event)
-        if kind == SDL_QUIT
-            sys.exit(0)
-        if kind == SDL_TEXTINPUT {
-            ; (the keys of ASCII; a letter beyond it arrives as two bytes of UTF-8, of which Latin-1 is taken)
-            ubyte first = event[12]
-            if first >= ' ' and first < 127
-                key_put(first)
-            else if first == $c2 or first == $c3
-                key_put((event[13] & $3f) | ((first & 3) << 6))
-        }
-        else if kind == SDL_KEYDOWN {
-            long sym = peekl(&event + 20)
-            uword mods = peekw(&event + 24)
-            when sym {
-                13, $40000058 -> key_put(KEY_ENTER)
-                27 -> key_put(KEY_ESC)
-                8, 127 -> key_put(KEY_BACKSPACE)
-                9 -> key_put(KEY_TAB)
-                $4000004f -> key_put(KEY_RIGHT)
-                $40000050 -> key_put(KEY_LEFT)
-                $40000051 -> key_put(KEY_DOWN)
-                $40000052 -> key_put(KEY_UP)
-                'c' -> {
-                    if mods & $00c0 != 0
-                        key_put(KEY_BREAK)
-                }
-                else -> {
-                }
-            }
-        }
-    }
-
-    sub events() {
-        while SDL_PollEvent(&event) != 0
-            one_event()
+        ; -- keys as if they had been typed: host.typeahead()
+        host.typeahead(text)
     }
 
     ; ---- the size ----
@@ -695,36 +528,16 @@ txt {
 
     ; ---- keys ----
 
-    sub key_take() -> ubyte {
-        if key_in == key_out
-            return 0
-        ubyte key = keys[key_out]
-        key_out = (key_out + 1) & 63
-        return key
-    }
-
     sub getkey() -> ubyte {
         ; ---- the key pressed, or 0 when there is none, without waiting and without echo; see the KEY_ constants
         ready()
-        if changed
-            show()
-        events()
-        return key_take()
+        return host.getkey()
     }
 
     sub waitkey() -> ubyte {
         ; ---- wait for a key and return it, as getkey() does
         ready()
-        repeat {
-            if changed
-                show()
-            events()
-            ubyte key = key_take()
-            if key != 0
-                return key
-            if SDL_WaitEventTimeout(&event, 20) != 0
-                one_event()
-        }
+        return host.waitkey()
     }
 
     sub chrin() -> ubyte {
@@ -786,49 +599,10 @@ txt {
         return readln()
     }
 
-    ; ---- the picture ----
-
     sub save_bmp(str filename) -> bool {
-        ; ---- the screen as it is, a pixel of the picture for each of its own, in a BMP file
+        ; ---- the screen as it is, in a BMP file: host.save_bmp()
         ready()
-        long wide = columns as long * 8
-        long high = lines as long * 8
-        long row_bytes = wide * 3
-        pointer file = fileio.open(filename, "wb")
-        if file == 0
-            return false
-        ubyte[54] header
-        sys.memset(&header, 54, 0)
-        header[0] = 'B'
-        header[1] = 'M'
-        pokel(&header + 2, 54 + row_bytes * high)
-        header[10] = 54
-        header[14] = 40
-        pokel(&header + 18, wide)
-        pokel(&header + 22, high)
-        header[26] = 1
-        header[28] = 24
-        pokel(&header + 34, row_bytes * high)
-        void fileio.write(file, &header, 54)
-        ubyte[MAX_WIDTH as uword * 24] one
-        long y = high
-        long x
-        long value
-        uword k
-        ; (a BMP has its last row first; 640 pixels of three bytes need no padding to four, nor do 8 a column)
-        while y != 0 {
-            y--
-            k = 0
-            for x in 0 to wide - 1 {
-                value = peekl(pixels + (y * wide + x) * 4)
-                one[k] = lsb(value)
-                one[k + 1] = lsb(value >> 8)
-                one[k + 2] = lsb(value >> 16)
-                k += 3
-            }
-            void fileio.write(file, &one, row_bytes as uword)
-        }
-        return fileio.close(file)
+        return host.save_bmp(filename)
     }
 
     ; ---- kept for programs that were written for a Commodore ----
@@ -845,42 +619,6 @@ txt {
         while @(temp) != 0 {
             @(temp) = petscii2scr(@(temp))
             temp++
-        }
-    }
-}
-
-sys {
-    %option merge
-
-    ; The window is kept up to date while the program waits.
-    sub wait(uword jiffies) {
-        ; --- wait approximately the given number of jiffies (1/60th seconds)
-        long stop_at = txt.SDL_GetTicks() + (jiffies as long * 1000) / 60
-        if txt.window == 0 {
-            txt.SDL_Delay((jiffies as long * 1000) / 60)
-            return
-        }
-        if txt.changed
-            txt.show()
-        while txt.SDL_GetTicks() < stop_at {
-            txt.events()
-            txt.SDL_Delay(5)
-        }
-    }
-
-    sub waitvsync() {
-        ; --- the screen is shown, which waits for the display where the window can; a 60th of a second otherwise
-        if txt.window == 0 {
-            txt.SDL_Delay(16)
-            return
-        }
-        long before = txt.SDL_GetTicks()
-        txt.show()
-        txt.events()
-        if not txt.vsynced {
-            long spent = txt.SDL_GetTicks() - before
-            if spent < 16
-                txt.SDL_Delay(16 - spent)
         }
     }
 }

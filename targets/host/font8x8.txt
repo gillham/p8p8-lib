@@ -1,10 +1,10 @@
-# The 8x8 font of the SDL window's text screen (targets/sdl), one glyph per block:
+# The 8x8 font of the host library's text screen (targets/host), one glyph per block:
 # a line "U+hhhh  name" and eight rows of 0 and 1, the leftmost pixel first.
-# tools/sdlfont.py makes sdl_font.p8 from this file: the pages (CP437, ISO 8859-15) take
+# tools/hostfont.py makes host_font.p8 from this file: the pages (CP437, ISO 8859-15) take
 # their 256 glyphs from here by code point.  What is not here it makes itself where it
 # can: the block elements, shades and box drawing lines by geometry, a letter with an
 # accent from the letter and the accent.  A glyph in this file comes before one it would
-# make, so any of them can be drawn by hand.  "tools/sdlfont.py missing" lists the code
+# make, so any of them can be drawn by hand.  "tools/hostfont.py missing" lists the code
 # points of the pages that have no glyph yet.
 #
 # The glyphs here were drawn for this file.

@@ -1,10 +1,10 @@
-; Game controllers and the keyboard as pads, for programs of the host with SDL2 (see docs/sdl.md).
+; Game controllers and the keyboard as pads, for programs of the host library (see docs/host.md).
 ; A pad is a word of buttons that are held, read once a frame:
 ;
-;     sdl_input.init()
+;     host_input.init()
 ;     repeat {
-;         sdl_input.update()
-;         if sdl_input.pads[0] & sdl_input.A != 0 ...
+;         host_input.update()
+;         if host_input.pads[0] & host_input.A != 0 ...
 ;     }
 ;
 ; Pad 0 to 3 are the controllers in the order SDL found them; one that is plugged in later takes the
@@ -15,7 +15,7 @@
 
 %link "SDL2"
 
-sdl_input {
+host_input {
     %option ignore_unused
 
     ; the bits of a pad

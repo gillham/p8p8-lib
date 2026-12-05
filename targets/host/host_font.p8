@@ -1,8 +1,8 @@
-; The glyphs of the SDL window's text screen: 256 of 8 bytes for each page, a byte a row,
-; its highest bit the leftmost pixel.  Written by tools/sdlfont.py from font8x8.txt:
+; The glyphs of the host library's text screen: 256 of 8 bytes for each page, a byte a row,
+; its highest bit the leftmost pixel.  Written by tools/hostfont.py from font8x8.txt:
 ; change that file and run the tool, not this one.
 
-sdl_font {
+host_font {
     %option ignore_unused
 
     ubyte[2048] cp437 = [

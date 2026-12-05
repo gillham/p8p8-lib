@@ -1,13 +1,13 @@
-# A text screen in a window (`targets/sdl`)
+# The host as a machine for games (`targets/host`)
 
-`targets/sdl` is a `textio` for programs of the host (the `llvm64` target)
-that draws into a window of its own instead of printing to the terminal:
-a grid of character cells with sixteen colours and an 8x8 font, as a home
-computer or a PC in text mode has it.  SDL2 makes the window.  A program
-that keeps to `txt` needs no change:
+`targets/host` makes the computer p8c runs on a target for games and text
+programs in the manner of the old machines: a window with a picture of
+palette colours, a clock of sixty frames a second, pads and keys.  A
+program calls Prog8 routines (`host`, `host_input`, `txt`) and sees nothing
+of what is underneath, which is SDL2 today.
 
 ```
-p8c -target llvm64 -srcdirs <lib>/targets/sdl -Xlink -L/opt/homebrew/lib program.p8
+p8c -target llvm64 -srcdirs <lib>/targets/host -Xlink -L/opt/homebrew/lib program.p8
 ```
 
 `<lib>` is what `p8c -libpath` prints.  The `-Xlink -L...` names the
@@ -16,17 +16,48 @@ itself (`sdl2-config --libs` prints it); the library's `%link "SDL2"` does
 the rest.  SDL2 itself is not part of p8p8: install it as the system has it
 (`brew install sdl2`, `apt install libsdl2-dev`).
 
-This is a first version.  It was run on macOS (arm64) with SDL 2.32, with
-and without a display; not on Linux, not on Windows.  There is no sound
-yet.
+| Module | What |
+|---|---|
+| `host` | the window, the picture and its palette, the frame clock, typed keys |
+| `textio` | `txt`: a text screen in the window, for a program that keeps to `txt` with no change |
+| `host_input` | game controllers and the keyboard as pads |
 
-## The screen
+This is a first version.  It was run on macOS (arm64) with SDL 2.32 (as
+SDL3's compatibility library), with and without a display; a controller was
+tried by hand.  Not on Linux, not on Windows.  There is no sound yet, and
+no tiles or sprites: the text screen is what draws.
+
+## The window, the picture and the clock (`host`)
+
+The picture is a byte for each pixel, an index into a palette of 256
+colours, and the window shows it enlarged by whole numbers.  Changing a
+palette entry changes everything that is drawn in it, as on a machine with
+a palette, so a fade or a cycle of colours is a few `set_palette` calls.
+
+| Name | What |
+|---|---|
+| `host.title("...")` | the window's title |
+| `host.wait_frame()` | shows the picture if it changed, looks at the window's events and waits for the next 60th of a second; a game's loop calls it once a turn (`sys.waitvsync()` is the same) |
+| `host.frame` | counts those frames, and wraps |
+| `host.present()`, `host.refresh()` | show the picture now; show it if it changed and 1/60 s has passed (for a long computation) |
+| `host.set_palette(index, $rrggbb)`, `host.load_palette(first, count, table)` | colours; the table has three bytes each |
+| `host.size(width, height, scale_x, scale_y)` | the picture's size (at most 640 by 400) and the window's enlargement; `txt` sets it for its screen |
+| `host.pixels`, `host.width`, `host.height`, `host.changed` | the picture itself, for a program that draws its own pixels (set `changed`) |
+| `host.clear(color)` | every pixel |
+| `host.quit_requested()`, `host.quit_exits` | closing the window ends the program; with `quit_exits = false` the program asks instead |
+| `host.getkey()`, `host.waitkey()`, `host.typeahead("...")` | typed keys, as `txt` has them |
+| `host.ticks_ms()`, `host.log("...")` | milliseconds since the start; a line for the terminal |
+| `host.save_bmp("name.bmp")` | the picture as a file |
+
+## The text screen (`txt`)
 
 80 columns and 25 rows at the start; `txt.screen(columns, rows)` makes
 another (at most 80 by 50) and a new window with it.  The window shows
 each pixel as a block of whole pixels: three by three for a screen of 40
 columns, two wide and four high for 80 by 25, so that the letters keep the
-shape they have on a PC.  `txt.title("...")` sets the window's title.
+shape they have on a PC.  `txt.title`, `txt.set_palette`, `txt.save_bmp`,
+`txt.typeahead` and `txt.refresh` are the `host` routines of those names,
+so that a text program need not name `host`.
 
 A cell has a character (0 to 255), a text colour and a background colour
 (0 to 15 each).  The window is made at the first use of the screen.
@@ -42,7 +73,7 @@ A cell has a character (0 to 255), a text colour and a background colour
 | `fill_screen(char, color)`, `clear_screenchars(char)` | all cells |
 | `scroll_up()` | every line a line higher |
 | `width()`, `height()`, `size()` | the screen's size |
-| `set_palette(index, $rrggbb)` | one of the sixteen colours |
+| `set_palette(index, $rrggbb)` | one of the colours; what is on the screen in it changes too |
 | `page(txt.PAGE_CP437)`, `page(txt.PAGE_ISO)`, `iso()`, `iso_off()` | the character set |
 | `save_bmp("name.bmp")` | the screen as a picture file |
 
@@ -79,17 +110,17 @@ the keyboard layout gives it.  `input_line`, `input_chars`, `readln` and
 `txt.typeahead("text")` puts keys in front of the keyboard's, for a test or
 an answer given ahead.
 
-## Controllers and the keyboard as pads (`sdl_input`)
+## Controllers and the keyboard as pads (`host_input`)
 
-`%import sdl_input` gives a game what a console's library gives it: a word
+`%import host_input` gives a game what a console's library gives it: a word
 of buttons for each pad, read once a frame.
 
 ```
-sdl_input.init()
+host_input.init()
 repeat {
-    sdl_input.update()
-    if sdl_input.pads[0] & sdl_input.LEFT != 0 ...
-    if sdl_input.pressed[0] & sdl_input.A != 0 ...      ; held now, not at the update before
+    host_input.update()
+    if host_input.pads[0] & host_input.LEFT != 0 ...
+    if host_input.pressed[0] & host_input.A != 0 ...      ; held now, not at the update before
     sys.waitvsync()
 }
 ```
@@ -100,8 +131,8 @@ repeat {
 | `update()` | reads everything; controllers that were plugged in since are given a place (looked for twice a second), one that is gone leaves its place empty |
 | `pads[0..3]`, `pressed[0..3]` | the buttons held, and those newly held: `UP DOWN LEFT RIGHT A B X Y START SELECT L R GUIDE LSTICK RSTICK` |
 | `connected(n)`, `count()`, `name(n)` | is a controller in the place, how many are there, and its name as SDL has it |
-| `axis(n, sdl_input.AXIS_LEFT_X)` | a stick's place, -32768 to 32767, or a trigger's (`AXIS_LEFT_Y`, `AXIS_RIGHT_X`, `AXIS_RIGHT_Y`, `AXIS_TRIGGER_LEFT`, `AXIS_TRIGGER_RIGHT`) |
-| `key(sdl_input.KEY_SPACE)` | is a key held, by its place on the keyboard (SDL's scancode; `KEY_A` + n for the letters) |
+| `axis(n, host_input.AXIS_LEFT_X)` | a stick's place, -32768 to 32767, or a trigger's (`AXIS_LEFT_Y`, `AXIS_RIGHT_X`, `AXIS_RIGHT_Y`, `AXIS_TRIGGER_LEFT`, `AXIS_TRIGGER_RIGHT`) |
+| `key(host_input.KEY_SPACE)` | is a key held, by its place on the keyboard (SDL's scancode; `KEY_A` + n for the letters) |
 | `keys_pad`, `stick_threshold` | the pad the keyboard is added to (0; 255 for none), and how far the left stick is pushed to count as a direction |
 
 The buttons are SDL's game controller buttons, so A is the lower one of the
@@ -111,9 +142,8 @@ the space bar for A, X for B, A and S for X and Y, enter for START, escape
 for SELECT, Q and W for L and R.  It needs a window, which `txt` makes at
 its first use; controllers work without one.
 
-The module does not need `textio` and can be used with a window of the
-program's own.  It was run without a controller only (`tests/sdl/pads.p8`;
-with an argument that program shows the pads live).
+The module does not need `textio`.  `tests/hostsdk/pads.p8` with an
+argument shows the pads live; one controller was tried with it.
 
 ## Character sets and the font
 
@@ -127,7 +157,7 @@ A character is a byte, so the screen has a page of 256 glyphs:
 
 Choosing a page draws the whole screen again with it.
 
-The glyphs are in `targets/sdl/font8x8.txt`, one block for each, keyed by
+The glyphs are in `targets/host/font8x8.txt`, one block for each, keyed by
 its Unicode code point and not by a page's code:
 
 ```
@@ -142,16 +172,16 @@ U+2665  black heart suit
 00000000
 ```
 
-`tools/sdlfont.py` (in p8p8's repository) makes `sdl_font.p8`, which the
+`tools/hostfont.py` (in p8p8's repository) makes `host_font.p8`, which the
 library imports, from that file.  What the file does not have it makes
 where no drawing is needed: the frame lines and corners, single and double,
 the blocks and shades, a letter with an accent from the letter and the
 accent.  A glyph in the file comes before one the tool would make.
 
 ```
-tools/sdlfont.py build   lib/targets/sdl/font8x8.txt -o lib/targets/sdl/sdl_font.p8
-tools/sdlfont.py missing lib/targets/sdl/font8x8.txt       what the pages still lack
-tools/sdlfont.py chart   lib/targets/sdl/font8x8.txt -o page.png [--page iso]
+tools/hostfont.py build   lib/targets/host/font8x8.txt -o lib/targets/host/host_font.p8
+tools/hostfont.py missing lib/targets/host/font8x8.txt       what the pages still lack
+tools/hostfont.py chart   lib/targets/host/font8x8.txt -o page.png [--page iso]
 ```
 
 A code point without a glyph is a small frame on the screen.  34 are
@@ -165,5 +195,5 @@ ROM.
 
 `SDL_VIDEODRIVER=dummy ./program` runs a program with no window at all; the
 screen is drawn all the same and `txt.save_bmp` writes it.  p8p8's
-`make sdltext` does that with `tests/sdl/screen.p8` and compares the
+`make hostsdk` does that with `tests/hostsdk/screen.p8` and compares the
 picture.
