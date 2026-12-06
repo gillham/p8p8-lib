@@ -40,11 +40,10 @@ p8c -target host program.p8
 | `host_save` | numbered slots of saved data |
 
 This is a first version.  It was run on macOS (arm64, SDL 2.32 as SDL3's
-compatibility library) and on Linux (x86-64, Debian 13, SDL 2.32.4) with
-a window, the whole screen, the sound and a controller tried by hand; and
-without a display on Windows 11 (x86-64, SDL 2.32.10).  The
-tests give the same on all three, picture for picture.  Not with a window
-or a sound device on Windows.  There are no sprites.
+compatibility library), on Linux (x86-64, Debian 13, SDL 2.32.4) and on
+Windows 11 (x86-64, SDL 2.32.10) with a window, the whole screen, the
+sound and a controller tried by hand.  The tests give the same on all
+three, picture for picture.  There are no sprites.
 
 ## The window, the picture and the clock (`host`)
 
