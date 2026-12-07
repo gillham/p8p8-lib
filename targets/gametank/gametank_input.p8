@@ -29,7 +29,7 @@ gametank {
 
     uword player1_buttons           ; down now
     uword player1_old_buttons       ; down at the previous update_inputs()
-    uword player1_new_buttons       ; down now, and not at the previous one
+    uword player1_new_buttons       ; down now, and not at the previous one (none at the first)
     uword player2_buttons
     uword player2_old_buttons
     uword player2_new_buttons
@@ -38,10 +38,23 @@ gametank {
     sub update_inputs() {
         player1_old_buttons = player1_buttons
         player1_buttons = ~read_gamepad1() & INPUT_MASK_ALL_KEYS
-        player1_new_buttons = player1_buttons & ~player1_old_buttons
-
         player2_old_buttons = player2_buttons
         player2_buttons = ~read_gamepad2() & INPUT_MASK_ALL_KEYS
+        inputs_new()
+    }
+
+    bool inputs_read                ; update_inputs() was called before
+
+    ; What is down now and was not at the previous read.  At a program's first
+    ; read nothing is new: what is held then was not pressed in that frame
+    ; (and an empty port reads as every button held, on a console).
+    sub inputs_new() {
+        if not inputs_read {
+            inputs_read = true
+            player1_old_buttons = player1_buttons
+            player2_old_buttons = player2_buttons
+        }
+        player1_new_buttons = player1_buttons & ~player1_old_buttons
         player2_new_buttons = player2_buttons & ~player2_old_buttons
     }
 
@@ -66,11 +79,9 @@ gametank {
     sub update_paddle_inputs() {
         player1_old_buttons = player1_buttons
         player1_buttons = ~read_gamepad1() & INPUT_MASK_PADDLE_ALL_KEYS
-        player1_new_buttons = player1_buttons & ~player1_old_buttons
-
         player2_old_buttons = player2_buttons
         player2_buttons = ~read_gamepad2() & INPUT_MASK_PADDLE_ALL_KEYS
-        player2_new_buttons = player2_buttons & ~player2_old_buttons
+        inputs_new()
     }
 
     ; The position of the paddle of a port (0: player 1, 1: player 2), from
