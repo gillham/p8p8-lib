@@ -397,32 +397,36 @@ effects in a bank other than 255.
 
 ### 5.3 Saving (module `gametank_persist`)
 
-The saves are in ROM bank 191.  Never put anything else there.  It is the
-one bank whose halves the flash can erase by themselves (section 6); the C
-SDK, and this module up to p8p8 0.11.0, saved in bank 254, where an erase
-takes all of that bank and banks 158, 190 and 222 with it.  A cartridge
-that was saved to by a program built before the change still has those
-saves in bank 254; the program built now does not look there.
+There are two save sectors of 8,192 bytes, each in a ROM bank of its own:
+`SAVE_SECTOR1` is `$8000-$9fff` of bank 191 and `SAVE_SECTOR2` is
+`$a000-$bfff` of bank 254.  The routines choose the bank by the address.
+**Seven banks are not for the game**: 191 and 254 are the saves', and 158,
+188, 189, 190 and 222 must stay empty, because an erase takes some of them
+with it (section 6).
 
 | Routine | What it does |
 |---------|--------------|
 | `gametank.save_write(&data, dest, count) -> bool` | Write `count` bytes (1-255) from RAM to `dest`; true when they are there |
-| `gametank.save_read(src, &data, count)` | Copy `count` bytes from the save bank to RAM |
-| `gametank.clear_save_sector()` | Erase `$8000-$9fff` of bank 191: all `$ff` again |
-| `gametank.clear_save_sector2()` | Erase `$a000-$bfff` of bank 191 |
+| `gametank.save_read(src, &data, count)` | Copy `count` bytes from a save sector to RAM |
+| `gametank.clear_save_sector()` | Erase the first sector: all `$ff` again |
+| `gametank.clear_save_sector2()` | Erase the second sector |
 | `gametank.save_erase(sector) -> bool` | The same, with a result |
+| `gametank.save_bank(address) -> ubyte` | The bank that address is in: `BANK_SAVE1` (191) below `$a000`, `BANK_SAVE2` (254) from there |
 
 - `dest` and `src` are addresses from `gametank.SAVE_SECTOR1` (`$8000`) or
-  `gametank.SAVE_SECTOR2` (`$a000`); each sector is 8,192 bytes.
+  `gametank.SAVE_SECTOR2` (`$a000`).  What one call writes or reads is in
+  one sector.
 - **A byte can be written once.**  Writing only changes 1 bits to 0, and a
   new cartridge is all `$ff`.  To write the same place again, erase the
   whole sector first.
 - An erase stops the game, on real hardware for a second or so
   (the emulator does it at once).  Do it on a menu screen, not during play.
-- **In an emulator, erasing one sector erases the other too**, and banks
-  188 to 190: the emulators have the flash's sectors in other banks than a
-  cartridge does (section 6).  Two saves that are erased separately can
-  only be tried on a console.
+- Erasing one sector leaves the other as it is, on both kinds of cartridge
+  and in the emulators.  A program that reads the saves itself changes to
+  `gametank.save_bank(address)` first: there is no single save bank.
+- Up to p8p8 0.11.0 both sectors were in bank 254, as the C SDK's one is.
+  A program built now does not find a first sector that an older build
+  saved there.
 - What is written must be in RAM.
 
 ```prog8
@@ -459,26 +463,28 @@ main {
 
 | Banks | Use |
 |-------|-----|
-| 128-190, 192-254 | The game's code and data |
-| 191 | Saves only |
+| 128-253 but for those below | The game's code and data |
+| 158, 188, 189, 190, 222 | Nothing: an erase of a save clears them on one kind of cartridge or the other |
+| 191, 254 | Saves only |
 | 255 | The main program (fixed bank) |
 
-A program that erases flash itself has to know the chip's sectors, since a
-sector is what an erase clears.  The cartridge gives the chip the seven
-bits of the bank number in reverse order, so a sector is not a run of banks
-that follow each other:
+A sector is what an erase of flash clears, and which banks are a sector
+depends on the cartridge: the two kinds give the chip the seven bits of the
+bank number in opposite orders.  A program cannot find out which it is in.
 
-| Banks | Sector |
-|-------|--------|
-| 255 | 16 KB |
-| 191 | two of 8 KB, its halves (`$8000-$9fff`, `$a000-$bfff`) |
-| 159 and 223 | 32 KB together |
-| n, n+32, n+64, n+96 for n from 128 to 158 (but not 159) | 64 KB together: 128 160 192 224, 129 161 193 225, ... 158 190 222 254 |
+| Sector | Cartridge "v2" | Cartridge "v2 MSB", and the emulators |
+|--------|----------------|----------------------------------------|
+| 16 KB | bank 255 | bank 255 |
+| two of 8 KB | the halves of bank 191 | the halves of bank 254 |
+| 32 KB | banks 159 and 223 | banks 252 and 253 |
+| 64 KB each | n, n+32, n+64, n+96 for n from 128 to 158: 128 160 192 224, ... 158 190 222 254 | every four banks that follow each other: 128 to 131, ... 188 to 191, ... 248 to 251 |
 
-This was seen on a console.  GameTankEmulator and the other emulators tried
-take the bank number as it is: there bank 254 has the two small sectors,
-banks 252 and 253 are the one of 32 KB, and every four banks that follow
-each other are one of 64 KB (188 to 191 among them).
+The "v2" column was seen on a console; the other is what the emulators do
+and what the cartridge's maker says of the new one.  So the first save
+sector (in bank 191) is erased as 8 KB on a "v2" and as banks 188 to 191 on
+a "v2 MSB", and the second (in bank 254) as banks 158, 190, 222 and 254 on a
+"v2" and as 8 KB on a "v2 MSB": never one with the other.  A program that
+erases anywhere else has to count with both columns.
 
 ### 6.1 Reading data from a bank
 
@@ -592,7 +598,7 @@ Put the files next to the Prog8 module that includes them.
 | The game hangs at a blit | `await_drawing()` after a blit of fewer than 5 pixels in direct mode: a note in the library says that GameTankEmulator may not signal its end |
 | The game runs at half speed | A frame takes more than 59,600 cycles: fewer or smaller blits |
 | A save reads back wrong | The place was written before without an erase |
-| The other save, or a level, is gone after saving | An erase took more than was meant: only bank 191 has sectors of 8 KB, and only on a console (sections 5.3 and 6) |
+| The other save, or a level, is gone after saving | An erase took more than was meant: something is in bank 158, 188, 189, 190 or 222, or the program erases in a bank of its own choosing (sections 5.3 and 6) |
 | No sound | No `tick_music()` every frame; or no `init_audio_coprocessor()` (without `sdk_init()`) |
 
 To look inside a running game: `build/game.list` has the address of every
@@ -655,10 +661,11 @@ named here (`gfx.blitBegin` and the others).
   - An empty gamepad port reads as all buttons held: section 5.1.
   - Flash that another program saved to is not `$ff`: check what is read
     from the save bank before using it as a length or an index.
-  - The flash's sectors are not where the emulators have them (section 6):
+  - The flash's sectors were not where the emulators have them (section 6):
     an erase in bank 254 cleared both halves of that bank and banks 158,
     190 and 222, and the same program kept its second save in every
-    emulator.  The erase and write routines themselves (run from RAM, the
+    emulator.  That was a "v2" cartridge; a "v2 MSB" is as the emulators
+    are.  The erase and write routines themselves (run from RAM, the
     interrupts off, the wait for the chip) worked as they are.
   - Rail Gunner's `make debug` builds a cartridge that shows how far it got,
     what the banks read as and what the gamepads report

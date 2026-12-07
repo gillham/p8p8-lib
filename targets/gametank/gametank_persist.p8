@@ -7,33 +7,39 @@
 ;   gametank.save_read(gametank.SAVE_SECTOR1, &mydata, sizeof(mydata))
 ;   gametank.clear_save_sector()        ; all of the first sector is $ff again
 ;
-; The saves are in ROM bank 191 (BANK_SAVE).  That is where the 2 MB flash has
-; its two small sectors, and a sector is what gets erased:
-;   SAVE_SECTOR1   $8000-$9fff of bank 191, 8 KB    clear_save_sector()
-;   SAVE_SECTOR2   $a000-$bfff of bank 191, 8 KB    clear_save_sector2()
-; So leave bank 191 to the saves: no %overlay 191, and no assets there other
-; than the first contents of the saves.
+; There are two save sectors, each in a bank of its own, and a sector is what
+; gets erased:
+;   SAVE_SECTOR1   $8000-$9fff of bank 191 (BANK_SAVE1), 8 KB    clear_save_sector()
+;   SAVE_SECTOR2   $a000-$bfff of bank 254 (BANK_SAVE2), 8 KB    clear_save_sector2()
+; The routines here choose the bank by the address: below $a000 it is bank 191,
+; from $a000 on bank 254 (save_bank()).  What is written or read in one call
+; must be on one side of $a000.
 ;
-; The cartridge gives the chip the seven bits of the bank number in reverse
-; order, so the chip's sectors are not runs of banks that follow each other
-; (seen on a console; the chip's own layout is small sectors at its top):
-;   bank 255            one sector of 16 KB (the fixed bank)
-;   bank 191            two sectors of 8 KB, its halves
-;   banks 159 and 223   one sector of 32 KB
-;   every other bank    one sector of 64 KB with three more, 32 apart:
-;                       n, n+32, n+64 and n+96 for n from 128 to 158
-;                       (128 160 192 224, ..., 158 190 222 254)
-; An erase anywhere but in bank 191 takes all four banks with it.  The C SDK
-; saves in bank 254, whose sector is also banks 158, 190 and 222; up to p8p8 0.11.0
-; this module did too, and erasing either "sector" there erased both and those
-; three banks.
+; Why two banks: there are two kinds of cartridge, and they give the flash chip
+; the seven bits of the bank number in opposite orders.  The chip has small
+; sectors at its top (16 KB, two of 8 KB, 32 KB) and sectors of 64 KB below, so
+; what an erase clears depends on the cartridge:
 ;
-; The emulators (GameTankEmulator, and the others seen) take the bank number
-; as it is: there the small sectors are in bank 254, and an erase in bank 191
-; clears all of banks 188 to 191, so both sectors at once.  A program that
-; erases one sector and expects the other to stay shows that only on a console,
-; and one that is to behave the same in an emulator keeps banks 188 to 190
-; empty as well.
+;                       cartridge "v2" (seen on one)      "v2 MSB", and the emulators
+;   two of 8 KB         the halves of bank 191            the halves of bank 254
+;   one of 32 KB        banks 159 and 223                 banks 252 and 253
+;   64 KB each          n, n+32, n+64, n+96 (n from 128   every four banks that follow
+;                       to 158): 158 190 222 254 is one   each other: 188 to 191 is one
+;
+; A program cannot find out which cartridge it is in.  With one sector in bank
+; 191 and the other in bank 254, each erase clears 8 KB on one kind and 64 KB on
+; the other, and never the other save:
+;   clear_save_sector()     "v2": $8000-$9fff of 191      "v2 MSB": banks 188 to 191
+;   clear_save_sector2()    "v2": 158, 190, 222, 254      "v2 MSB": $a000-$bfff of 254
+; So seven banks are not for the program: 191 and 254 are the saves' (no
+; %overlay there, and no assets other than the first contents of the saves), and
+; 158, 188, 189, 190 and 222 stay empty.  The other halves of the two save banks
+; ($a000-$bfff of 191, $8000-$9fff of 254) are not used: each is erased with its
+; bank's save on one kind of cartridge and not on the other.
+;
+; The C SDK saves in bank 254 only; so did this module up to p8p8 0.11.0, with
+; both sectors there, and on a "v2" cartridge an erase of either took both and
+; banks 158, 190 and 222.
 ;
 ; Flash memory can only be written from 1 bits to 0 bits; erasing a sector
 ; makes all of it 1 bits ($ff) again.  So a byte can be written once after an
@@ -54,7 +60,8 @@
 gametank {
 %option merge
 
-    const ubyte BANK_SAVE = 191
+    const ubyte BANK_SAVE1 = 191            ; SAVE_SECTOR1 is in this bank
+    const ubyte BANK_SAVE2 = 254            ; SAVE_SECTOR2 in this one
     const uword SAVE_SECTOR1 = $8000
     const uword SAVE_SECTOR2 = $a000
     const uword SAVE_SECTOR_SIZE = $2000
@@ -62,12 +69,19 @@ gametank {
     ubyte save_oldbank
     ubyte save_oldflags
 
+    ; The bank that an address of the saves is in.
+    sub save_bank(uword address) -> ubyte {
+        if msb(address) >= $a0
+            return BANK_SAVE2
+        return BANK_SAVE1
+    }
+
     ; Erase the first save sector: $8000-$9fff of bank 191 is $ff afterwards.
     sub clear_save_sector() {
         void save_erase(SAVE_SECTOR1)
     }
 
-    ; Erase the second save sector: $a000-$bfff of bank 191 is $ff afterwards.
+    ; Erase the second save sector: $a000-$bfff of bank 254 is $ff afterwards.
     sub clear_save_sector2() {
         void save_erase(SAVE_SECTOR2)
     }
@@ -79,7 +93,7 @@ gametank {
         bool ok = true
         if sector != SAVE_SECTOR1 and sector != SAVE_SECTOR2
             return false
-        save_begin()
+        save_begin(sector)
         save_ram_erase(sector)
         ptr = sector
         repeat SAVE_SECTOR_SIZE {
@@ -93,8 +107,9 @@ gametank {
         return ok
     }
 
-    ; Write count bytes from src, which must be in ram, to dest in bank 191
-    ; ($8000-$bfff).  Only 1 bits can be made 0: write to where it is $ff.
+    ; Write count bytes from src, which must be in ram, to dest in a save sector
+    ; (all of them in the same one).  Only 1 bits can be made 0: write to where
+    ; it is $ff.
     ; Returns true when the bytes are there afterwards.
     sub save_write(uword src, uword dest, ubyte count) -> bool {
         ubyte i
@@ -104,7 +119,10 @@ gametank {
         ; all of it in the banked part of the cartridge, and from ram
         if msb(dest) < $80 or msb(dest + count - 1) > $bf or msb(src + count - 1) >= $80
             return false
-        save_begin()
+        ; and in one sector
+        if save_bank(dest) != save_bank(dest + count - 1)
+            return false
+        save_begin(dest)
         save_ram_write(src, dest, count)
         i = 0
         repeat count {
@@ -118,14 +136,15 @@ gametank {
         return ok
     }
 
-    ; Copy count bytes from src in bank 191 to dest, in ram.  (Not in the C SDK:
-    ; there a program changes to the bank and reads.)
+    ; Copy count bytes from src in a save sector to dest, in ram; the bank is
+    ; that of src.  (Not in the C SDK: there a program changes to the bank and
+    ; reads.)
     sub save_read(uword src, uword dest, ubyte count) {
         ubyte i
         if count == 0
             return
         save_oldbank = getrombank()
-        rombank(BANK_SAVE)
+        rombank(save_bank(src))
         i = 0
         repeat count {
             dest[i] = src[i]
@@ -134,15 +153,15 @@ gametank {
         rombank(save_oldbank)
     }
 
-    ; no drawing, no interrupts, and the save bank
-    sub save_begin() {
+    ; no drawing, no interrupts, and the bank of a save address
+    sub save_begin(uword address) {
         await_draw_queue_if_any()
         await_drawing()
         save_oldflags = sys.read_flags()
         sys.set_irqd()
         dma_flags = flagsMirror & ~(DMA_IRQ | DMA_NMI)
         save_oldbank = getrombank()
-        rombank(BANK_SAVE)
+        rombank(save_bank(address))
     }
 
     sub save_end() {
