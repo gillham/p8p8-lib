@@ -8,6 +8,10 @@
 ; A record of one byte at address 0 chooses the RAM bank, so that the record after it
 ; puts an overlay into that bank's window at $a000.
 ;
+; The file is read from the device the loader itself was loaded from: the ROM's "current
+; device", which LOAD has just set.  (Should it hold something that is no disk device,
+; 8 is used.)
+;
 ; (After X16 Golden Loader, https://github.com/gillham/GoldenLoader.)
 ;
 ; p8c assembles this file from a few lines that define
@@ -24,6 +28,7 @@ CHRIN   = $ffcf
 CHROUT  = $ffd2
 READST  = $ffb7
 MACPTR  = $ff44
+FA      = $0292         ; the ROM's current device (R47 and later)
 
 left    = $22           ; what is left of the record
 ptr     = $24           ; where its next byte goes
@@ -49,8 +54,13 @@ image   .logical $0400
         ldy  #>fname
         jsr  SETNAM
         lda  #2
-        ldx  #8
-        ldy  #2
+        ldx  FA                 ; the device the loader came from, when it is a disk
+        cpx  #8                 ; device (8 to 30)
+        bcc  +
+        cpx  #31
+        bcc  ++
++       ldx  #8
++       ldy  #2
         jsr  SETLFS
         jsr  OPEN
         bcs  +
