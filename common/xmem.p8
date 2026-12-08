@@ -6,11 +6,13 @@
 ; init() is false, reserve() and keep() return 0, and require() says so.
 
 %import textio
+%import p8c_build
 
 xmem {
     %option ignore_unused
 
     const bool AVAILABLE = false
+    const bool OVERLAYS = false         ; (overlays here, if any, are not in memory of xmem's)
 
     bool ready = false
     bool catalog = false

@@ -56,6 +56,7 @@ library's name: `uilib_save`).  Names are up to 12 characters.
 | `xmem.present() -> bool`, `xmem.size_kb() -> uword` | |
 | `xmem.failed` | set when something asked for was not there |
 | `xmem.AVAILABLE` | `true`: this machine's library has extended memory (see "Other machines") |
+| `xmem.OVERLAYS` | a constant: `true` when the program has overlays and they are in this extended memory, so that it needs it in any case (see "A build with the REU and one without") |
 
 `size` is a `long`, so a region may be larger than 64 KB.
 
@@ -112,6 +113,29 @@ program that wants it otherwise puts its own copy of that module in a
 directory that comes first in `-srcdirs` (a module is taken from the first
 directory that has it).  Two builds of one program are then two
 directories, each with one small file, and no second target.
+
+**A default that follows the overlays.**  A program with overlays on the
+C64 or the C128 needs the REU already.  `xmem.OVERLAYS` is a constant that
+is `true` in such a program and `false` in every other (also with
+`-nooverlays`, and on machines where overlays are somewhere else).  So a
+library's default can be
+
+```prog8
+mylib_features {
+    ; in the REU when the program needs one anyway
+    const bool USE_XMEM = xmem.OVERLAYS
+}
+```
+
+and a program with overlays gets the library's data out of main memory
+without doing anything, a program without them stays as it was and has
+nothing of `xmem` in it, and either can still say otherwise with its own
+features module.  One thing changes for the program with overlays: the REU
+has to have room for what the library reserves as well.  On an REU that
+the overlays nearly fill, `xmem.require()` says what is missing.
+
+(`xmem.OVERLAYS` is `p8c_build.OVERLAYS`, which p8p8's compiler sets; with
+another compiler it is `false`.)
 
 ## Where things are
 

@@ -19,16 +19,23 @@
 
 %import reu
 %import textio
+%import p8c_build
 
 xmem {
     %option ignore_unused
 
     const bool AVAILABLE = true         ; (a target without extended memory has false here)
 
+    ; The program has overlays, and they are in this extended memory: so it needs the REU
+    ; in any case.  A library can make that its reason to keep its own things there too
+    ; (const bool USE_XMEM = xmem.OVERLAYS), and take nothing of xmem into a program
+    ; that does without.
+    const bool OVERLAYS = p8c_build.OVERLAYS
+
     const ubyte FREE = 0
     const ubyte SCRATCH = 1
     const ubyte KEPT = 2
-    const ubyte OVERLAYS = 3
+    const ubyte THE_OVERLAYS = 3        ; (entry 0)
 
     const ubyte SLOTS = 126
     const uword HEADER_AT = $0010       ; (not at the bank's first bytes: programs that look
