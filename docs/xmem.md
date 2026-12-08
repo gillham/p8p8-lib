@@ -123,11 +123,89 @@ overlays' own code and `xmem` agree where the area is.  A program with
 overlays that finds kept data where its overlays belong ends with
 `?reu full: kept data where overlays go` at its first call into one.
 
+## Containers
+
+Two modules use a region for one thing each, so that a library does not
+write that itself.  Each keeps its state in a few bytes of the caller's,
+whose address is the first argument of every routine; a program has as
+many streams and stacks as it has such arrays.
+
+### A stream: `xstream`
+
+Bytes appended at the end and read at any position, for what is longer
+than main memory has room for: a download, a file on its way between two
+devices, a log.
+
+```prog8
+%import xstream
+
+ubyte[xstream.STATE] download
+ubyte[512] buffer
+...
+if xstream.open(&download, "download", 200000) {
+    ; each piece as it arrives
+    void xstream.append(&download, &buffer, received)
+    ...
+    ; and later, out to a file
+    long position = 0
+    repeat {
+        uword got = xstream.read(&download, position, &buffer, 512)
+        if got == 0
+            break
+        void diskio.f_write(&buffer, got)
+        position += got
+    }
+}
+```
+
+| | |
+|---|---|
+| `xstream.open(state, name, size) -> bool` | a stream in a scratch region of that name; false when there is no room |
+| `xstream.open_kept(state, name, size) -> bool` | a stream in a kept region: what was left in it is its contents (`xmem.found`, `xmem.region_id`) |
+| `xstream.keep(state, name, id)` | writes a kept stream's length and a number for its contents into the catalog; another program finds it from then on |
+| `xstream.make(state, base, size)` | a stream in a region the caller has |
+| `xstream.append(state, address, count) -> bool` | false, and nothing appended, when it does not fit |
+| `xstream.read(state, position, address, count) -> uword` | up to `count` bytes from `position`; how many there were |
+| `xstream.length(state) -> long`, `xstream.room(state) -> long` | |
+| `xstream.truncate(state, length)`, `xstream.clear(state)` | |
+
+`size`, `position` and the lengths are `long`; `count` is a `uword`.
+
+### A stack of rectangles: `xrects`
+
+What is under a menu, a dialog or a window, saved before it is drawn and
+put back when it goes, with no buffer in main memory.
+
+```prog8
+%import xrects
+
+ubyte[xrects.STATE] under
+...
+void xrects.open(&under, "under", 16384)
+; a window of 20 columns and 8 rows at row 5, column 10: its characters, its colours
+void xrects.save(&under, $0400 + 5*40 + 10, 20, 8, 40)
+void xrects.save(&under, $d800 + 5*40 + 10, 20, 8, 40)
+... draw the window, use it ...
+void xrects.restore(&under)         ; the colours
+void xrects.restore(&under)         ; the characters
+```
+
+| | |
+|---|---|
+| `xrects.open(state, name, size) -> bool` | a stack in a scratch region of that name |
+| `xrects.make(state, base, size)` | a stack in a region the caller has |
+| `xrects.save(state, address, width, height, stride) -> bool` | saves `height` rows of `width` bytes, `stride` apart; false, and nothing saved, when it does not fit (it takes `width * height + 6` bytes) |
+| `xrects.restore(state) -> bool` | puts the rectangle saved last back where it came from; false when there is none |
+| `xrects.drop(state) -> bool` | takes it off the stack without putting it back |
+| `xrects.depth(state) -> uword`, `xrects.room(state) -> long`, `xrects.clear(state)` | |
+
+(`push` and `pop` are words of the language, so the routines are `save` and
+`restore`.)
+
 ## Not there yet
 
-- Containers on top of a region (a stream, a ring, a stack of saved
-  rectangles, a cache of pages): the next step of the compiler's
-  `docs/XMEM-DESIGN.md`.
+- More containers: a ring (a stream whose front is dropped as it is read)
+  and a cache of pages; file to region and back.
 - The same module for the Commander X16's banked RAM and the MEGA65's attic
   RAM.
 - Overlays that are found in the REU from an earlier run, without reading

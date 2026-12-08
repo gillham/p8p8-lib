@@ -242,6 +242,24 @@ xmem {
         return false
     }
 
+    ; The copies, for code that is written for extended memory of any kind (the
+    ; containers: xstream, xrects).  They are the reu module's.
+    sub stash(uword address, long at, uword count) {
+        reu.stash(address, at, count)
+    }
+
+    sub fetch(uword address, long at, uword count) {
+        reu.fetch(address, at, count)
+    }
+
+    sub stash_rect(uword address, ubyte width, ubyte height, uword stride, long at) {
+        reu.stash_rect(address, width, height, stride, at)
+    }
+
+    sub fetch_rect(uword address, ubyte width, ubyte height, uword stride, long at) {
+        reu.fetch_rect(address, width, height, stride, at)
+    }
+
     ; ---- inside ----
 
     ; without the compiler's overlays: as their code does it (overlay_reu.asm)
