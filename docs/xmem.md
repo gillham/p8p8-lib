@@ -51,11 +51,11 @@ library's name: `uilib_save`).  Names are up to 12 characters.
 | `xmem.find(name) -> long` | the address of a region, 0 when there is none; sets the three `region_` values |
 | `xmem.set_used(name, used, id)` | writes into the catalog how many bytes of the region are in use and a number for what they are (a format, a version), for whoever finds it later |
 | `xmem.release(name)` | gives a region back |
-| `xmem.require() -> bool` | true when everything asked for so far was there.  Otherwise prints what the program needs (`needs an reu of at least 512 kb`, or `the reu is full of kept data`) and returns false |
+| `xmem.require() -> bool` | true when everything asked for so far was there.  Otherwise prints what is wrong and returns false: `needs an reu of at least 512 kb` (the smallest it all fits in), `needs more memory than an reu has`, or `the reu is full of kept data` when it would fit were nothing kept there |
 | `xmem.free() -> long` | the room between the scratch regions and the kept ones |
 | `xmem.present() -> bool`, `xmem.size_kb() -> uword` | |
 | `xmem.failed` | set when something asked for was not there |
-| `xmem.AVAILABLE` | `true`: this target has the module |
+| `xmem.AVAILABLE` | `true`: this machine's library has extended memory (see "Other machines") |
 
 `size` is a `long`, so a region may be larger than 64 KB.
 
@@ -65,6 +65,53 @@ return 0 and set `failed`; a library that cannot do without returns an
 error to its caller or does without the feature, and a program that needs
 the REU calls `require()` after all the reservations and ends when it says
 no.
+
+## Other machines
+
+`%import xmem`, `xstream` and `xrects` work for every target.  Where the
+library has no extended memory behind them (all but the C64 and the C128
+for now), `xmem.AVAILABLE` is `false`, `init()` returns false, `reserve`
+and `keep` return 0, and the containers' `open` fails.  So code shared
+between machines is written once:
+
+```prog8
+if xmem.AVAILABLE and want_xmem {
+    ...                 ; left out of the program where AVAILABLE is false
+}
+```
+
+`AVAILABLE` says what the machine's library has, not whether an REU is
+plugged in (that is `xmem.init()`, when the program runs) and not whether
+this program is meant to use it.
+
+### A build with the REU and one without
+
+Whether a program is built to use extended memory is the program's
+choice, and it is a constant of its own, in a module of its own, which is
+what the compiler folds:
+
+```prog8
+; myprog_features.p8
+myprog_features {
+    const bool USE_XMEM = true
+}
+```
+
+```prog8
+if xmem.AVAILABLE and myprog_features.USE_XMEM {
+    void xrects.save(&under, corner, 20, 8, 40)
+}
+else {
+    ...                 ; the buffer in main memory
+}
+```
+
+With `USE_XMEM` false nothing of `xmem` is in the program.  A library does
+the same with a features module of its own that has the default, and a
+program that wants it otherwise puts its own copy of that module in a
+directory that comes first in `-srcdirs` (a module is taken from the first
+directory that has it).  Two builds of one program are then two
+directories, each with one small file, and no second target.
 
 ## Where things are
 
@@ -206,8 +253,8 @@ void xrects.restore(&under)         ; the characters
 
 - More containers: a ring (a stream whose front is dropped as it is read)
   and a cache of pages; file to region and back.
-- The same module for the Commander X16's banked RAM and the MEGA65's attic
-  RAM.
+- Extended memory behind the module on the Commander X16 (banked RAM) and
+  the MEGA65 (attic RAM): there it is the module that says no for now.
 - Overlays that are found in the REU from an earlier run, without reading
   their file again.
 

@@ -85,7 +85,7 @@ xmem {
             base_bank = overlay_base()          ; (as the overlays' own code finds it)
         else
             base_bank = choose_base()
-        next = mklong2(base_bank, (overlay_count() as uword + 1) * $1000)
+        next = mklong2(base_bank, 0) + overlays_size()
         floor = reu.size()
         if read_header() {
             catalog = true
@@ -225,21 +225,38 @@ xmem {
     sub require() -> bool {
         if ready and not failed
             return true
-        ; the catalog, the overlays and what was asked for, as an REU's size
-        long need = wanted + (overlay_count() as uword + 1) * $1000
-        uword kb = 128
-        while kb < 16384 and mklong2(kb >> 6, 0) < need
-            kb <<= 1
-        if ready and kb <= reu.size_kb() {
+        ; the catalog, the overlays and what was asked for
+        long need = wanted + overlays_size()
+        if ready and need <= reu.size() - mklong2(base_bank, 0) {
+            ; it would fit, were the REU empty
             txt.print("the reu is full of kept data")
+            txt.nl()
+            return false
         }
-        else {
-            txt.print("needs an reu of at least ")
-            txt.print_uw(kb)
-            txt.print(" kb")
+        ; the smallest REU it fits in (from 2 MB on the first 512 KB are left alone)
+        uword kb = 128
+        repeat 8 {
+            long room = mklong2(kb >> 6, 0)
+            if kb >= 2048
+                room -= $080000
+            if room >= need {
+                txt.print("needs an reu of at least ")
+                txt.print_uw(kb)
+                txt.print(" kb")
+                txt.nl()
+                return false
+            }
+            kb <<= 1
         }
+        txt.print("needs more memory than an reu has")
         txt.nl()
         return false
+    }
+
+    ; the catalog and the program's overlays: what lies before the scratch regions
+    sub overlays_size() -> long {
+        uword blocks = overlay_count() as uword + 1         ; of $1000 bytes
+        return mklong(0, lsb(blocks >> 4), lsb(blocks << 4), 0)
     }
 
     ; The copies, for code that is written for extended memory of any kind (the
