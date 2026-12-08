@@ -62,9 +62,10 @@ thunk   lda  $ffff,y
         sta  target+1
         lda  wanted+2
         sta  target+2
-        lda  current            ; what is in now comes back afterwards
-        pha
+        lda  active             ; the overlay whose code is waiting for this call comes
+        pha                     ; back afterwards (0: the main program's, and nothing does)
         lda  wanted
+        sta  active
         jsr  bring
         lda  save_p
         pha
@@ -80,6 +81,7 @@ target  jsr  $ffff
         pla
         sta  save_p
         pla
+        sta  active
         jsr  bring
         lda  save_p
         pha
@@ -255,6 +257,8 @@ fname_end
 ; (in the program's memory: a thunk's three bytes, and what the call keeps)
 wanted          .byte  0, 0, 0
 current         .byte  0        ; the overlay in the window (0: none yet)
+active          .byte  0        ; the overlay whose code is running or waiting on the stack,
+                                ; innermost (0: none, only the main program's code is)
 loaded          .byte  0        ; $80 when the file has been read
 loading         .byte  0
 left            .word  0
