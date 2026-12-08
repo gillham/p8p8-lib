@@ -175,8 +175,9 @@ transparent value, steps and lists of jobs are `mega65_dma`'s (section 5.2).
 
 A block with `%overlay n` has its code kept beyond 64 KB and runs in the
 window `$a000-$bfff`, brought in by DMA when it is called; up to 16
-overlays.  The program's file of overlays (`name.non`) is read from drive 8
-at the first call.  The compiler's `docs/DESIGN.md` has the mechanism;
+overlays.  The program's file of overlays (`name.non`) is read at the first
+call, from the device that was used last (`$ba`: the one the program was
+loaded from, unless it has used another since).  The compiler's `docs/DESIGN.md` has the mechanism;
 `tests/overlay/` has programs.
 
 **Overlays are kept in the attic RAM, from `$8000000` on** (8 KB each, so

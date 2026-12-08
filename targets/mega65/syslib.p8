@@ -83,7 +83,23 @@ extsub $FFB1 = LISTEN(ubyte device @ A) clobbers(A)             ; command serial
 extsub $FFB4 = TALK(ubyte device @ A) clobbers(A)               ; command serial bus device to TALK
 extsub $FFB7 = READST() -> ubyte @ A                            ; read I/O status word  (use CLEARST to reset it to 0)
 extsub $FFBA = SETLFS(ubyte logical @ A, ubyte device @ X, ubyte secondary @ Y)   ; set logical file parameters
-extsub $FFBD = SETNAM(ubyte namelen @ A, str filename @ XY)     ; set filename parameters
+extsub $FF6B = SETBNK(ubyte databank @ A, ubyte namebank @ X)   ; the banks LOAD and SAVE work in, and the bank file names are read from
+asmsub SETNAM(ubyte namelen @ A, str filename @ XY) {
+    ; -- set filename parameters ($FFBD), and the bank the name is in: 0, where a program's
+    ;    strings are.  The KERNAL reads a name through a 32-bit pointer whose bank is
+    ;    $bd/$be; its SETNAM does not set that, and BASIC 65's LOAD leaves it 1 (the bank
+    ;    of BASIC's strings), so that a program started with LOAD and RUN would give the
+    ;    KERNAL names of whatever is in bank 1.  (SETBNK would set it too, but with the
+    ;    bank of the data, which is the caller's to choose.)
+    %asm {{
+        pha
+        lda  #0
+        sta  $bd
+        sta  $be
+        pla
+        jmp  $ffbd
+    }}
+}
 extsub $FFC0 = OPEN() clobbers(X,Y) -> bool @Pc, ubyte @A      ; (via 794 ($31A)) open a logical file
 ;extsub $FFC3 = CLOSE(ubyte logical @ A) clobbers(A,X,Y)         ; (via 796 ($31C)) close a logical file
 extsub $FFC6 = CHKIN(ubyte logical @ X) clobbers(A,X) -> bool @Pc    ; (via 798 ($31E)) define an input channel
@@ -2055,6 +2071,11 @@ asmsub  init_system()  {
         ;sta  cbm.COLOR
         lda  #0
         sta  c64.BGCOL0
+        ; files: data and names in bank 0, where the program is (BASIC 65's LOAD leaves
+        ; the names' bank 1)
+        lda  #0
+        tax
+        jsr  cbm.SETBNK
         ; save system flags prior to disabling function key macros
         sec
         jsr mega65.SYSFLAGS

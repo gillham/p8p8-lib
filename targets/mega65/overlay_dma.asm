@@ -194,9 +194,17 @@ load
         ldx  #<fname
         ldy  #>fname
         jsr  SETNAM
+        lda  #0                 ; the name is in bank 0 (SETNAM does not say so, and BASIC
+        sta  $bd                ; 65's LOAD leaves bank 1 there)
+        sta  $be
         lda  #2
-        ldx  #8
-        ldy  #2
+        ldx  $ba                ; the device that was used last (the one the program came
+        cpx  #8                 ; from, unless it has used another since), when it is a
+        bcc  +                  ; disk device (8 to 30)
+        cpx  #31
+        bcc  ++
++       ldx  #8
++       ldy  #2
         jsr  SETLFS
         jsr  OPEN
         bcs  no_file
