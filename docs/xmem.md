@@ -279,8 +279,6 @@ void xrects.restore(&under)         ; the characters
   and a cache of pages; file to region and back.
 - Extended memory behind the module on the Commander X16 (banked RAM) and
   the MEGA65 (attic RAM): there it is the module that says no for now.
-- Overlays that are found in the REU from an earlier run, without reading
-  their file again.
 
 ## Tested
 

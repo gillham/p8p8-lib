@@ -20,6 +20,11 @@
 ; p8_overlay_store.  A catalog that has kept data of some program down to where the
 ; overlays would go stops the program: nothing of that is overwritten.
 ;
+; The REU keeps its memory while the machine is on, so the overlays of an earlier run
+; may be there still, or the REU was started with them in it: before the file is read,
+; the overlays' places are added up and compared with p8_overlay_id, which p8c made of
+; the same bytes.  When that is the number, the file is not read.
+;
 ; Every transfer sets all of the REU's registers, with interrupts off, so that it
 ; does not matter what else uses the REU.
 ;
@@ -32,6 +37,8 @@
 ;       p8_overlay_count        the highest overlay's number
 ;       p8_overlay_auto         1: the base is found; 0: it is p8_overlay_store
 ;       p8_overlay_store        the base then (0 or $080000)
+; and the assembler's command line:
+;       p8_overlay_id           the number made of the overlays' bytes
 
 p8_overlay      .proc
 
@@ -332,6 +339,56 @@ load
         sbc  #>((p8_overlay_count + 1) << 4)
         bcc  no_room
 +
+        ; are the overlays there already?
+        lda  #0
+        sta  sum
+        sta  sum+1
+        lda  #p8_overlay_count
+        sta  loading
+-       lda  loading
+        asl  a
+        tay
+        lda  p8_overlay_sizes-2,y
+        sta  left
+        lda  p8_overlay_sizes-1,y
+        sta  left+1
+        ora  left
+        beq  _next              ; (an overlay with nothing in it)
+        lda  loading
+        jsr  add
+        lda  loading
+        ldx  #$91
+        jsr  transfer           ; into the window
+        lda  #<p8_overlay_window
+        sta  store+1
+        lda  #>p8_overlay_window
+        sta  store+2
+_byte   lda  store+1
+        sta  _from+1
+        lda  store+2
+        sta  _from+2
+_from   lda  $ffff
+        jsr  add
+        inc  store+1
+        bne  +
+        inc  store+2
++       lda  left
+        bne  +
+        dec  left+1
++       dec  left
+        lda  left
+        ora  left+1
+        bne  _byte
+_next   dec  loading
+        bne  -
+        lda  sum
+        cmp  #<p8_overlay_id
+        bne  +
+        lda  sum+1
+        cmp  #>p8_overlay_id
+        bne  +
+        rts                     ; they are: nothing to read
++
         lda  #fname_end-fname
         ldx  #<fname
         ldy  #>fname
@@ -388,6 +445,17 @@ loaded_all
         lda  #2
         jmp  CLOSE
 
+; a byte into the sum: the sum is turned left by a bit, and the byte put into its low
+; byte (as p8c does it: overlay_step in the compiler's main.p8)
+add
+        asl  sum
+        rol  sum+1
+        bcc  +
+        inc  sum
++       eor  sum
+        sta  sum
+        rts
+
 byte
         jsr  CHRIN
         pha
@@ -437,6 +505,7 @@ small_at        .word  0
 small_y         .byte  0
 loading         .byte  0
 left            .word  0
+sum             .word  0
 save_a          .byte  0
 save_x          .byte  0
 save_y          .byte  0

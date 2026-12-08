@@ -8,10 +8,12 @@
 ;
 ; Every copy sets all of the REU's registers that it depends on and starts the transfer,
 ; with interrupts off in between.  So it does not matter what another user of the REU
-; (a library, an overlay of the compiler's being fetched, an interrupt routine) left in
-; them, and a copy can be made from an interrupt routine.  An NMI cannot be held off: an
-; NMI routine that uses the REU has to save its registers ($df02-$df0a) and put them
-; back.
+; (a library, an overlay of the compiler's being fetched, an interrupt routine that
+; writes the registers itself) left in them.  The routines here are not for calling
+; from an interrupt routine while the main program may be inside one of them: like any
+; subroutine of Prog8 they keep their arguments in fixed places.  An NMI cannot be held
+; off: an NMI routine that uses the REU by its registers has to save them ($df02-$df0a)
+; and put them back.
 ;
 ; The main memory side of a copy is the memory as the processor sees it.  I/O is there
 ; in any case (the REU's registers are I/O), so $d000-$dfff is the chips and the colour
@@ -43,8 +45,14 @@ reu {
     uword t_count
     ubyte t_control
     bool t_fault
-    ubyte @shared t_command         ; (variables, not bytes in the code: the program may be in ROM)
-    uword @shared t_second
+    ubyte t_command         ; (variables, not bytes in the code: the program may be in ROM)
+
+    ; a rectangle on its way: the row that comes next
+    uword r_main
+    long r_reu
+    ubyte r_width
+    ubyte r_rows
+    uword r_stride
 
     ubyte[8] probe_zero
     ubyte[8] probe_mark
@@ -121,7 +129,8 @@ reu {
         t_reu = mklong2(bank, $fff8)
         t_count = 8
         t_control = 0
-        transfer(command)
+        t_command = command
+        transfer()
     }
 
     ; Main memory to the REU.
@@ -130,7 +139,8 @@ reu {
         t_reu = reuaddress
         t_count = count
         t_control = 0
-        transfer(STASH)
+        t_command = STASH
+        transfer()
     }
 
     ; The REU to main memory.
@@ -139,7 +149,8 @@ reu {
         t_reu = reuaddress
         t_count = count
         t_control = 0
-        transfer(FETCH)
+        t_command = FETCH
+        transfer()
     }
 
     ; Main memory and the REU change places.
@@ -148,7 +159,8 @@ reu {
         t_reu = reuaddress
         t_count = count
         t_control = 0
-        transfer(SWAP)
+        t_command = SWAP
+        transfer()
     }
 
     ; Are they the same?
@@ -157,7 +169,8 @@ reu {
         t_reu = reuaddress
         t_count = count
         t_control = 0
-        transfer(VERIFY)
+        t_command = VERIFY
+        transfer()
         return not t_fault
     }
 
@@ -172,7 +185,8 @@ reu {
             t_reu = reuaddress
             t_count = piece
             t_control = %10000000           ; the main memory address stays
-            transfer(STASH)
+            t_command = STASH
+        transfer()
             reuaddress += piece
             count -= piece
         }
@@ -191,24 +205,120 @@ reu {
     }
 
     sub rect(uword address, ubyte width, ubyte height, uword stride, long reuaddress, ubyte command) {
-        if width == 0
+        if width == 0 or height == 0
             return
-        repeat height {
-            t_main = address
-            t_reu = reuaddress
-            t_count = width
-            t_control = 0
-            transfer(command)
-            address += stride
-            reuaddress += width
-        }
+        r_main = address
+        r_reu = reuaddress
+        r_width = width
+        r_rows = height
+        r_stride = stride
+        t_control = 0
+        t_command = command
+        rows()
     }
 
-    ; The transfer in t_main, t_reu, t_count and t_control, in two parts when it crosses
-    ; the end of a 64 KB bank of the REU.  A count of 0 is nothing.
-    asmsub transfer(ubyte command @A) clobbers(A, X, Y) {
+    ; The rows of a rectangle.  The REU's address goes on by itself from one row to the
+    ; next, so only the main memory address and the length are set again for each: the
+    ; whole rectangle is one piece, with interrupts off (a screen of 25 rows: about two
+    ; milliseconds).  A rectangle that crosses the end of a bank of the REU is done a
+    ; transfer at a time.
+    asmsub rows() clobbers(A, X, Y) {
         %asm {{
-            sta  p8v_t_command
+            lda  p8v_r_reu
+            sta  P8ZP_SCRATCH_W1
+            lda  p8v_r_reu+1
+            sta  P8ZP_SCRATCH_W1+1
+            ldx  p8v_r_rows
+-           clc
+            lda  P8ZP_SCRATCH_W1
+            adc  p8v_r_width
+            sta  P8ZP_SCRATCH_W1
+            bcc  +
+            inc  P8ZP_SCRATCH_W1+1
+            beq  _slow
++           dex
+            bne  -
+            php
+            sei
+            lda  p8v_r_reu
+            sta  $df04
+            lda  p8v_r_reu+1
+            sta  $df05
+            lda  p8v_r_reu+2
+            sta  $df06
+            lda  #0
+            sta  $df09
+            sta  $df0a
+            lda  $01
+            pha
+            lda  p8v_memory_config
+            beq  +
+            sta  $01
++           ldy  p8v_r_rows
+            ldx  p8v_t_command
+-           lda  p8v_r_main
+            sta  $df02
+            lda  p8v_r_main+1
+            sta  $df03
+            lda  p8v_r_width
+            sta  $df07
+            lda  #0
+            sta  $df08
+            stx  $df01
+            clc
+            lda  p8v_r_main
+            adc  p8v_r_stride
+            sta  p8v_r_main
+            lda  p8v_r_main+1
+            adc  p8v_r_stride+1
+            sta  p8v_r_main+1
+            dey
+            bne  -
+            pla
+            sta  $01
+            plp
+            rts
+_slow
+-           lda  p8v_r_main
+            sta  p8v_t_main
+            lda  p8v_r_main+1
+            sta  p8v_t_main+1
+            lda  p8v_r_reu
+            sta  p8v_t_reu
+            lda  p8v_r_reu+1
+            sta  p8v_t_reu+1
+            lda  p8v_r_reu+2
+            sta  p8v_t_reu+2
+            lda  p8v_r_width
+            sta  p8v_t_count
+            lda  #0
+            sta  p8v_t_count+1
+            jsr  p8s_transfer
+            clc
+            lda  p8v_r_main
+            adc  p8v_r_stride
+            sta  p8v_r_main
+            lda  p8v_r_main+1
+            adc  p8v_r_stride+1
+            sta  p8v_r_main+1
+            clc
+            lda  p8v_r_reu
+            adc  p8v_r_width
+            sta  p8v_r_reu
+            bcc  +
+            inc  p8v_r_reu+1
+            bne  +
+            inc  p8v_r_reu+2
++           dec  p8v_r_rows
+            bne  -
+            rts
+        }}
+    }
+
+    ; The transfer in t_main, t_reu, t_count, t_control and t_command, in two parts when it
+    ; crosses the end of a 64 KB bank of the REU.  A count of 0 is nothing.
+    asmsub transfer() clobbers(A, X, Y) {
+        %asm {{
             lda  #0
             sta  p8v_t_fault
             lda  p8v_t_count
@@ -220,20 +330,20 @@ reu {
             clc
             lda  p8v_t_reu
             adc  p8v_t_count
-            sta  p8v_t_second
+            sta  P8ZP_SCRATCH_W1
             lda  p8v_t_reu+1
             adc  p8v_t_count+1
-            sta  p8v_t_second+1
+            sta  P8ZP_SCRATCH_W1+1
             bcc  _go                    ; it ends inside the bank
-            ora  p8v_t_second
+            ora  P8ZP_SCRATCH_W1
             beq  _go                    ; ... or at its very end
             ; the first part: up to the bank's end
             sec
             lda  p8v_t_count
-            sbc  p8v_t_second
+            sbc  P8ZP_SCRATCH_W1
             sta  p8v_t_count
             lda  p8v_t_count+1
-            sbc  p8v_t_second+1
+            sbc  P8ZP_SCRATCH_W1+1
             sta  p8v_t_count+1
             jsr  _go
             ; the second: from the start of the next bank
@@ -250,9 +360,9 @@ reu {
             sta  p8v_t_reu
             sta  p8v_t_reu+1
             inc  p8v_t_reu+2
-            lda  p8v_t_second
+            lda  P8ZP_SCRATCH_W1
             sta  p8v_t_count
-            lda  p8v_t_second+1
+            lda  P8ZP_SCRATCH_W1+1
             sta  p8v_t_count+1
             ; one transfer: every register, and the command, with interrupts off
 _go         php

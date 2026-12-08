@@ -86,9 +86,17 @@ the transfer, with interrupts off from the first to the last.  So
 
 - it does not matter what someone else left in the registers (another
   library, a call into an overlay, which fetches code from the REU);
-- a copy may be made from an interrupt routine;
-- an NMI routine cannot be held off: one that uses the REU has to save the
-  registers `$df02-$df0a` first and put them back.
+- an interrupt routine that writes the REU's registers itself does not
+  disturb a copy of the main program;
+- an NMI routine cannot be held off: one that uses the REU by its registers
+  has to save `$df02-$df0a` first and put them back.
+
+The routines themselves are not for an interrupt routine to call while the
+main program may be inside one of them: like every subroutine of Prog8
+they keep their arguments in fixed places, and the second call would
+overwrite the first one's.  A program that copies from an interrupt
+routine and from the main program turns interrupts off around the main
+program's copies (`sys.irqsafe_set_irqd()`, `sys.irqsafe_clear_irqd()`).
 
 Do not write the REU's registers yourself around these routines.
 
