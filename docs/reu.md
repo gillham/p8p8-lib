@@ -23,10 +23,11 @@ main {
 An address in the REU is a `long`, from 0 to the REU's size.
 
 **This is the lowest layer.**  Nothing here says who may use which part of
-the REU: a program whose libraries all use it has to hand out the addresses
-itself for now.  A program with overlays (`%overlay`) has them in the REU
-from address 0, $1000 bytes each; that will change with the next layer,
-which gives out regions by name (the compiler's `docs/XMEM-DESIGN.md`).
+the REU.  That is `xmem` ([xmem.md](xmem.md)): it gives out regions by name,
+keeps them apart from each other, from the compiler's overlays and from
+what an earlier program left, and returns the address to use with the
+copies below.  A program or a library that keeps anything in the REU asks
+there.
 
 ## Finding it
 

@@ -11,8 +11,17 @@
 ; records: length (2 bytes), address (2 bytes), that many bytes; a length of 0 ends it.
 ; A record of one byte at p8_overlay_select says which overlay the next record is.
 ;
-; Overlay n is in the REU from (n - 1) * $1000 on; what the program keeps in the REU
-; itself belongs behind the last overlay.
+; Where they are in the REU: the area that p8p8's programs use starts at `base`, which
+; is address 0 or $080000 (the first 512 KB are then left to programs that know no more
+; than that).  Its first $1000 bytes are a catalog of who has what (the library's xmem
+; module keeps it; docs/XMEM-DESIGN.md), and overlay n is at base + n * $1000.  With
+; p8_overlay_auto the base is found when the program runs: where a catalog is, else
+; $080000 on an REU of 2 MB or more and 0 on a smaller one.  Otherwise it is
+; p8_overlay_store.  A catalog that has kept data of some program down to where the
+; overlays would go stops the program: nothing of that is overwritten.
+;
+; Every transfer sets all of the REU's registers, with interrupts off, so that it
+; does not matter what else uses the REU.
 ;
 ; p8c defines before the include:
 ;       p8_overlay_window       where an overlay runs
@@ -20,6 +29,9 @@
 ;       p8_overlay_sizes        a table: the size of each overlay's code (words, overlay 1 first)
 ;       p8_overlay_select       the address of the records that name an overlay
 ;       p8_overlay_file         a macro with the file's name as .text
+;       p8_overlay_count        the highest overlay's number
+;       p8_overlay_auto         1: the base is found; 0: it is p8_overlay_store
+;       p8_overlay_store        the base then (0 or $080000)
 
 p8_overlay      .proc
 
@@ -118,9 +130,11 @@ fetch   lda  current
 
 ; overlay A between the REU and the window; X is the REU's command
 transfer
+        php
+        sei
+        pha
         sec
         sbc  #1
-        pha
         asl  a                  ; its size: only that much is moved
         tay
         lda  p8_overlay_sizes,y
@@ -130,6 +144,7 @@ transfer
         ora  REU_LENGTH
         bne  +
         pla                     ; (an overlay with nothing in it)
+        plp
         rts
 +       pla
         pha
@@ -143,6 +158,8 @@ transfer
         lsr  a
         lsr  a
         lsr  a
+        clc
+        adc  base
         sta  REU_REUBASE+2
         lda  #0
         sta  REU_REUBASE
@@ -153,6 +170,126 @@ transfer
         lda  #>p8_overlay_window
         sta  REU_C64BASE+1
         stx  REU_COMMAND
+        plp
+        rts
+
+; Where the area starts: sets base (a bank, 0 or 8), once.  (The library calls this
+; too, so that it and the overlays agree.)
+find_base
+        bit  based
+        bmi  _done
+        lda  #$80
+        sta  based
+    .if p8_overlay_auto != 0
+        lda  #8
+        jsr  own
+        bne  _done              ; 512 KB or less: 0
+        lda  #8
+        jsr  signed
+        beq  _eight             ; a catalog there
+        lda  #0
+        jsr  signed
+        beq  _done              ; a catalog at 0
+        lda  #16
+        jsr  own
+        bne  _done              ; less than 2 MB
+_eight  lda  #8
+        sta  base
+    .else
+        lda  #`p8_overlay_store
+        sta  base
+    .endif
+_done   rts
+
+    .if p8_overlay_auto != 0
+; is bank A of the REU there, and not bank 0 showing again?  (Z set: yes.)  The REU's
+; memory is left as it was.
+own
+        sta  small_bank
+        lda  #$f8               ; one byte near the bank's end
+        sta  small_at
+        lda  #$ff
+        sta  small_at+1
+        lda  #0                 ; what bank 0 has there
+        ldy  #0
+        ldx  #$91
+        jsr  small_0
+        ldy  #1                 ; what this bank has
+        ldx  #$91
+        jsr  small
+        lda  probe
+        eor  #$ff
+        sta  probe+2            ; (never what bank 0 has)
+        ldy  #2
+        ldx  #$90
+        jsr  small
+        ldy  #3                 ; did it stay?
+        ldx  #$91
+        jsr  small
+        ldy  #4                 ; and is bank 0 as it was?
+        ldx  #$91
+        jsr  small_0
+        ldy  #1                 ; the bank's byte back
+        ldx  #$90
+        jsr  small
+        lda  probe+3
+        cmp  probe+2
+        bne  +
+        lda  probe+4
+        cmp  probe
++       rts
+    .endif
+
+; is there a catalog in bank A?  (Z set: yes.)
+signed
+        sta  small_bank
+        lda  #$10
+        sta  small_at
+        lda  #0
+        sta  small_at+1
+        ldy  #4
+-       sty  small_y
+        ldx  #$91
+        jsr  small
+        ldy  small_y
+        lda  probe,y
+        cmp  signature,y
+        bne  +
+        inc  small_at
+        dey
+        bpl  -
+        iny                     ; (Z set)
++       rts
+; ("P8XM" in ASCII and version 1, from the end: the bytes are read into probe+4 down)
+signature       .byte  1, $4d, $58, $38, $50
+
+; one byte between probe+Y and small_bank:small_at (small_0: bank 0); X is the command
+small_0
+        lda  #0
+        beq  +
+small   lda  small_bank
++       php
+        sei
+        sta  REU_REUBASE+2
+        lda  small_at
+        sta  REU_REUBASE
+        lda  small_at+1
+        sta  REU_REUBASE+1
+        tya
+        clc
+        adc  #<probe
+        sta  REU_C64BASE
+        lda  #>probe
+        adc  #0
+        sta  REU_C64BASE+1
+        lda  #1
+        sta  REU_LENGTH
+        lda  #0
+        sta  REU_LENGTH+1
+        sta  REU_IRQMASK
+        sta  REU_CONTROL
+        stx  REU_COMMAND
+        plp
         rts
 
 ; the program's file of overlays into the REU, once
@@ -167,6 +304,34 @@ load
         sta  REU_C64BASE
         cmp  REU_C64BASE
         bne  no_reu
+        jsr  find_base
+        ; a catalog whose kept data reach down into the overlays' place?
+        lda  base
+        jsr  signed
+        bne  +
+        lda  #$16               ; its floor: three bytes, read into probe+0, +1, +2
+        sta  small_at
+        ldy  #0
+-       sty  small_y
+        ldx  #$91
+        jsr  small
+        inc  small_at
+        ldy  small_y
+        iny
+        cpy  #3
+        bne  -
+        ; the overlays end at base + (count + 1) * $1000
+        sec
+        lda  probe+2
+        sbc  base
+        bcc  no_room            ; (below the base: not a floor of this area)
+        sta  probe+2
+        lda  probe+1
+        cmp  #<((p8_overlay_count + 1) << 4)
+        lda  probe+2
+        sbc  #>((p8_overlay_count + 1) << 4)
+        bcc  no_room
++
         lda  #fname_end-fname
         ldx  #<fname
         ldy  #>fname
@@ -238,6 +403,9 @@ no_file
         jsr  CLOSE
         ldx  #message_file-message_reu
         .byte  $2c              ; (skips the next instruction)
+no_room
+        ldx  #message_room-message_reu
+        .byte  $2c
 no_reu
         ldx  #0
 -       lda  message_reu,x
@@ -251,6 +419,7 @@ no_reu
 
 message_reu     .null  13, "?overlays need a ram expansion unit", 13
 message_file    .null  13, "?cannot load the program's overlays", 13
+message_room    .null  13, "?reu full: kept data where overlays go", 13
 fname           #p8_overlay_file
 fname_end
 
@@ -260,6 +429,12 @@ current         .byte  0        ; the overlay in the window (0: none yet)
 active          .byte  0        ; the overlay whose code is running or waiting on the stack,
                                 ; innermost (0: none, only the main program's code is)
 loaded          .byte  0        ; $80 when the file has been read
+base            .byte  0        ; the bank where the area starts (find_base)
+based           .byte  0        ; $80 when that has been found
+probe           .byte  0, 0, 0, 0, 0
+small_bank      .byte  0
+small_at        .word  0
+small_y         .byte  0
 loading         .byte  0
 left            .word  0
 save_a          .byte  0

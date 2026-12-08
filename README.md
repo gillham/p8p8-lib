@@ -62,6 +62,7 @@ library, and what to look for when something goes wrong.
 - [docs/snes_sdk.md](docs/snes_sdk.md): the SNES (`snes`)
 - [docs/genesis_sdk.md](docs/genesis_sdk.md): the Sega Genesis / Mega Drive (`genesis`)
 - [docs/reu.md](docs/reu.md): the RAM Expansion Unit of the C64 and the C128 (`reu`)
+- [docs/xmem.md](docs/xmem.md): regions of the REU by name, for a program and its libraries together (`xmem`)
 - [docs/mega65_sdk.md](docs/mega65_sdk.md): the MEGA65 (`mega65`): what the target has, the machine by its registers, and what is to be added
 
 ## How a module is found
