@@ -1,23 +1,23 @@
-; Extended memory by name, on the RAM Expansion Unit of the C64 and the C128.
+; Extended memory by name.
 ;
-; Several libraries and the program itself use the REU together: each asks for a region
-; under a name and gets an address, and a catalog in the REU says who has what.  Regions
-; are of two kinds.  A scratch region is the program's for this run.  A kept region
-; stays until it is released: over a reset, and while other programs run, which find it
-; by its name.  The compiler's overlays have their place in the same area, and nothing
-; here is ever put where they or a kept region are.
+; Several libraries and the program itself use a machine's extended memory together (a
+; RAM Expansion Unit, banked RAM): each asks for a region under a name and gets an
+; address, and a catalog in that memory says who has what.  Regions are of two kinds.
+; A scratch region is the program's for this run.  A kept region stays until it is
+; released: over a reset, and while other programs run, which find it by its name.
+; The compiler's overlays have their place in the same accounts, and nothing here is
+; ever put where they or a kept region are.
 ;
-; The area starts at address 0 of the REU, or at $080000 on a large one (the first 512
-; KB are then left to programs that know no more than that):
-;       base + $0000    the catalog, $1000 bytes
-;       base + $1000    the program's overlays, $1000 bytes each
+;       area + $0000    the catalog, $1000 bytes
+;       behind it       the program's overlays, where they are in this memory
 ;       behind them     scratch regions, upwards
-;       the REU's end   kept regions, downwards
+;       the end         kept regions, downwards
 ;
-; Copies are reu.stash(), reu.fetch() and the others, with the address that reserve() or
-; keep() gave.  (docs/XMEM-DESIGN.md of the compiler has the whole design.)
+; An address is a long, from 0 to the memory's size.  The machine is behind the module
+; xmem_device (block xdev), which this one imports: finding the memory, the copies,
+; and where the area starts.  (docs/XMEM-DESIGN.md of the compiler has the design.)
 
-%import reu
+%import xmem_device
 %import textio
 %import p8c_build
 
@@ -31,6 +31,14 @@ xmem {
     ; (const bool USE_XMEM = xmem.OVERLAYS), and take nothing of xmem into a program
     ; that does without.
     const bool OVERLAYS = p8c_build.OVERLAYS
+
+    ; This machine always has the memory (the X16's banked RAM), so using it makes no
+    ; program need more than it did.  With the REU it is false.
+    const bool ALWAYS = xdev.ALWAYS
+
+    ; Memory can be used where it is: map() gives a pointer.  Otherwise there are only
+    ; copies.
+    const bool MAPPED = xdev.MAPPED
 
     const ubyte FREE = 0
     const ubyte SCRATCH = 1
@@ -54,8 +62,9 @@ xmem {
     const ubyte E_CHECK = 30            ; 2 bytes
 
     bool ready              ; there is an REU, and init() was called
-    ubyte base_bank         ; the bank where the area starts: 0 or 8
-    ubyte base_choice = 255 ; set before init() to 0 or 8 to say where; 255: found (see init)
+    long base               ; where the area starts
+    ubyte base_bank         ; the 64 KB bank of that (the REU: 0 or 8)
+    ubyte base_choice = 255 ; set before init() to a bank to say where; 255: found (see init)
     bool catalog            ; there is a catalog in the REU
     long next               ; where the next scratch region goes
     long floor              ; the lowest address of a kept region (the REU's end without one)
@@ -72,28 +81,38 @@ xmem {
     ubyte[32] entry
     ubyte free_slot
 
-    ; Finds the REU and the catalog.  False without an REU.  Nothing is written to the
-    ; REU's memory here but entries of scratch regions that an earlier program left,
-    ; which are dropped; so what is kept there can be looked at before anything else is
-    ; asked for.
+    ; Finds the memory and the catalog.  False when there is none.  Nothing is written
+    ; here but entries of scratch regions that an earlier program left, which are
+    ; dropped; so what is kept can be looked at before anything else is asked for.
     ;
-    ; Where the area starts: where a catalog is found, at $080000 or at 0; without one,
-    ; at $080000 on an REU of 2 MB or more and at 0 on a smaller one.
+    ; Where the area starts is the machine's to say.  On the REU: where a catalog is
+    ; found, at $080000 or at 0; without one, at $080000 on an REU of 2 MB or more and
+    ; at 0 on a smaller one.
     sub init() -> bool {
         ready = false
         catalog = false
         failed = false
         found = false
         wanted = 0
-        if reu.detect() == 0
+        if not xdev.detect()
             return false
         ready = true
-        if overlay_count() != 0
-            base_bank = overlay_base()          ; (as the overlays' own code finds it)
-        else
-            base_bank = choose_base()
-        next = mklong2(base_bank, 0) + overlays_size()
-        floor = reu.size()
+        base = xdev.first()
+        long forced = xdev.forced()
+        long other = xdev.alternative()
+        if forced >= 0
+            base = forced
+        else if base_choice != 255
+            base = mklong2(base_choice, 0)
+        else if other != 0 {
+            if signed(other)
+                base = other
+            else if not signed(base) and xdev.prefers_alternative()
+                base = other
+        }
+        base_bank = lsb(msw(base))
+        next = base + xdev.reserved()
+        floor = xdev.size()
         if read_header() {
             catalog = true
             floor = get3(&header + 6)
@@ -107,7 +126,7 @@ xmem {
     }
 
     sub size_kb() -> uword {
-        return reu.size_kb()
+        return xdev.size_kb()
     }
 
     ; how much is left between the scratch regions and the kept ones
@@ -215,7 +234,7 @@ xmem {
                 next = address
         }
         else if kind == KEPT {
-            floor = reu.size()
+            floor = xdev.size()
             for at in 1 to SLOTS - 1 {
                 if load_entry(at) and entry[E_KIND] == KEPT {
                     address = get3(&entry + E_ADDRESS)
@@ -233,82 +252,58 @@ xmem {
         if ready and not failed
             return true
         ; the catalog, the overlays and what was asked for
-        long need = wanted + overlays_size()
-        if ready and need <= reu.size() - mklong2(base_bank, 0) {
-            ; it would fit, were the REU empty
-            txt.print("the reu is full of kept data")
-            txt.nl()
-            return false
-        }
-        ; the smallest REU it fits in (from 2 MB on the first 512 KB are left alone)
-        uword kb = 128
-        repeat 8 {
-            long room = mklong2(kb >> 6, 0)
-            if kb >= 2048
-                room -= $080000
-            if room >= need {
-                txt.print("needs an reu of at least ")
-                txt.print_uw(kb)
-                txt.print(" kb")
-                txt.nl()
-                return false
-            }
-            kb <<= 1
-        }
-        txt.print("needs more memory than an reu has")
+        long need = wanted + xdev.reserved()
+        if ready and need <= xdev.size() - base
+            xdev.say_full()                 ; it would fit, were nothing kept
+        else
+            xdev.say_needs(need)
         txt.nl()
         return false
     }
 
-    ; the catalog and the program's overlays: what lies before the scratch regions
-    sub overlays_size() -> long {
-        uword blocks = overlay_count() as uword + 1         ; of $1000 bytes
-        return mklong(0, lsb(blocks >> 4), lsb(blocks << 4), 0)
-    }
-
-    ; The copies, for code that is written for extended memory of any kind (the
-    ; containers: xstream, xrects).  They are the reu module's.
+    ; The copies between main memory and an address of the extended memory.
     sub stash(uword address, long at, uword count) {
-        reu.stash(address, at, count)
+        xdev.stash(address, at, count)
     }
 
     sub fetch(uword address, long at, uword count) {
-        reu.fetch(address, at, count)
+        xdev.fetch(address, at, count)
     }
 
+    ; rectangles: height rows of width bytes, stride apart in main memory
     sub stash_rect(uword address, ubyte width, ubyte height, uword stride, long at) {
-        reu.stash_rect(address, width, height, stride, at)
+        xdev.stash_rect(address, width, height, stride, at)
     }
 
     sub fetch_rect(uword address, ubyte width, ubyte height, uword stride, long at) {
-        reu.fetch_rect(address, width, height, stride, at)
+        xdev.fetch_rect(address, width, height, stride, at)
+    }
+
+    sub fill(long at, long count, ubyte value) {
+        xdev.fill(at, count, value)
+    }
+
+    ; Where MAPPED is true: the address in main memory where the byte at `at` can be
+    ; used, with what follows it up to the end of its window (map_room() bytes).  It
+    ; holds until something else is mapped or copied.  0 where memory is not mapped.
+    sub map(long at) -> uword {
+        return xdev.map(at)
+    }
+
+    sub map_room(long at) -> uword {
+        return xdev.map_room(at)
     }
 
     ; ---- inside ----
 
-    ; without the compiler's overlays: as their code does it (overlay_reu.asm)
-    sub choose_base() -> ubyte {
-        if base_choice != 255
-            return base_choice
-        if reu.banks <= 8
-            return 0
-        if signed(8)
-            return 8
-        if signed(0)
-            return 0
-        if reu.banks >= 32
-            return 8
-        return 0
-    }
-
-    ; is there a catalog's start in this bank?  (the header is read)
-    sub signed(ubyte bank) -> bool {
-        reu.fetch(&header, mklong2(bank, HEADER_AT), 16)
+    ; is there a catalog's start at this address?  (the header is read)
+    sub signed(long at) -> bool {
+        xdev.fetch(&header, at + HEADER_AT, 16)
         return header[0] == $50 and header[1] == $38 and header[2] == $58 and header[3] == $4d and header[4] == 1
     }
 
     sub read_header() -> bool {
-        if not signed(base_bank)
+        if not signed(base)
             return false
         if header[5] != base_bank
             return false
@@ -327,26 +322,26 @@ xmem {
         for i in 9 to 13
             header[i] = 0
         pokew(&header + 14, checksum(&header, 14))
-        reu.stash(&header, mklong2(base_bank, HEADER_AT), 16)
+        xdev.stash(&header, base + HEADER_AT, 16)
     }
 
     ; a catalog, if there is none yet: an empty one
     sub ensure() {
         if catalog
             return
-        reu.fill(mklong2(base_bank, 0), $1000, 0)
+        xdev.fill(base, $1000, 0)
         write_header()
         catalog = true
     }
 
     sub entry_address(ubyte slot) -> long {
-        return mklong2(base_bank, ENTRIES_AT + slot as uword * ENTRY_SIZE)
+        return base + (ENTRIES_AT + slot as uword * ENTRY_SIZE)
     }
 
     ; the entry of a slot into `entry`; false when the slot is free or its bytes are not
     ; an entry's
     sub load_entry(ubyte slot) -> bool {
-        reu.fetch(&entry, entry_address(slot), ENTRY_SIZE)
+        xdev.fetch(&entry, entry_address(slot), ENTRY_SIZE)
         if entry[E_KIND] == FREE
             return false
         return peekw(&entry + E_CHECK) == checksum(&entry, E_CHECK)
@@ -354,7 +349,7 @@ xmem {
 
     sub store_entry(ubyte slot) {
         pokew(&entry + E_CHECK, checksum(&entry, E_CHECK))
-        reu.stash(&entry, entry_address(slot), ENTRY_SIZE)
+        xdev.stash(&entry, entry_address(slot), ENTRY_SIZE)
     }
 
     ; The slot of the region of this name, with its entry in `entry`; 255 when there is
@@ -432,26 +427,5 @@ xmem {
         @(address) = lsb(lsw(value))
         @(address + 1) = msb(lsw(value))
         @(address + 2) = lsb(msw(value))
-    }
-
-    ; the highest number of an overlay of the program; 0: it has none
-    asmsub overlay_count() -> ubyte @A {
-        %asm {{
-            lda  #p8_overlay_count
-            rts
-        }}
-    }
-
-    ; the bank where the overlays' code has the area start
-    asmsub overlay_base() clobbers(X, Y) -> ubyte @A {
-        %asm {{
-        .if p8_overlay_count > 0
-            jsr  p8_overlay.find_base
-            lda  p8_overlay.base
-        .else
-            lda  #0
-        .endif
-            rts
-        }}
     }
 }

@@ -13,6 +13,9 @@ xmem {
 
     const bool AVAILABLE = false
     const bool OVERLAYS = false         ; (overlays here, if any, are not in memory of xmem's)
+    const bool ALWAYS = false
+    const bool MAPPED = false
+    long base = 0
 
     bool ready = false
     bool catalog = false
@@ -73,6 +76,17 @@ xmem {
     }
 
     sub fetch(uword address, long at, uword count) {
+    }
+
+    sub fill(long at, long count, ubyte value) {
+    }
+
+    sub map(long at) -> uword {
+        return 0
+    }
+
+    sub map_room(long at) -> uword {
+        return 0
     }
 
     sub stash_rect(uword address, ubyte width, ubyte height, uword stride, long at) {

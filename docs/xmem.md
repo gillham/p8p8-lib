@@ -1,7 +1,8 @@
-# Sharing the REU: regions by name (`xmem`)
+# Sharing extended memory: regions by name (`xmem`)
 
-For the C64 and the C128 (`-target c64`, `-target c128`).  The RAM Expansion
-Unit has many users: the compiler's overlays, a library that saves the
+For the C64 and the C128 with a RAM Expansion Unit, and for the Commander
+X16's banked RAM ("Other machines" below has what differs there; the
+examples are the REU's).  Such memory has many users: the compiler's overlays, a library that saves the
 screen under its menus, another that receives a download, an editor's text.
 `xmem` is where they all ask for their part, so that none of them has to
 know about the others, and so that what one program leaves for the next is
@@ -25,8 +26,9 @@ main {
 }
 ```
 
-An address is a `long`; the copies are the `reu` module's
-([reu.md](reu.md)), which `xmem` imports.
+An address is a `long`.  The copies are `xmem.stash` and `xmem.fetch`, the
+same on every machine; on the C64 and the C128 they are the `reu` module's
+([reu.md](reu.md)), which can be called as well.
 
 ## Two kinds of region
 
@@ -53,9 +55,15 @@ library's name: `uilib_save`).  Names are up to 12 characters.
 | `xmem.release(name)` | gives a region back |
 | `xmem.require() -> bool` | true when everything asked for so far was there.  Otherwise prints what is wrong and returns false: `needs an reu of at least 512 kb` (the smallest it all fits in), `needs more memory than an reu has`, or `the reu is full of kept data` when it would fit were nothing kept there |
 | `xmem.free() -> long` | the room between the scratch regions and the kept ones |
+| `xmem.stash(address, at, count)`, `xmem.fetch(address, at, count)` | copies between main memory and an address of the extended memory |
+| `xmem.stash_rect(address, width, height, stride, at)`, `xmem.fetch_rect(...)` | rectangles, as `reu`'s |
+| `xmem.fill(at, count, value)` | |
+| `xmem.map(at) -> uword`, `xmem.map_room(at) -> uword` | where `xmem.MAPPED`: the address in main memory where that byte can be used, and how many bytes from there on are in the same window; 0 elsewhere |
 | `xmem.present() -> bool`, `xmem.size_kb() -> uword` | |
 | `xmem.failed` | set when something asked for was not there |
 | `xmem.AVAILABLE` | `true`: this machine's library has extended memory (see "Other machines") |
+| `xmem.ALWAYS` | a constant: `true` where every machine of the kind has the memory (the X16), so that using it makes no program need more than before |
+| `xmem.MAPPED` | a constant: `true` where the memory can be used in place (the X16), `false` where it is only copied (the REU) |
 | `xmem.OVERLAYS` | a constant: `true` when the program has overlays and they are in this extended memory, so that it needs it in any case (see "A build with the REU and one without") |
 
 `size` is a `long`, so a region may be larger than 64 KB.
@@ -69,9 +77,36 @@ no.
 
 ## Other machines
 
-`%import xmem`, `xstream` and `xrects` work for every target.  Where the
-library has no extended memory behind them (all but the C64 and the C128
-for now), `xmem.AVAILABLE` is `false`, `init()` returns false, `reserve`
+`%import xmem`, `xstream`, `xrects` and `xpages` work for every target.
+
+| Machine | Behind `xmem` | |
+|---|---|---|
+| C64, C128 | the REU | copied; `ALWAYS` false; the area at 0 or $080000 |
+| Commander X16 | the banked RAM | used in place or copied; `ALWAYS` true |
+| every other | nothing yet | `AVAILABLE` false |
+
+**The Commander X16.**  An address of `xmem` counts through the RAM banks,
+8 KB each, from the first bank that is not an overlay's: bank 1 in a
+program without overlays, the bank after the highest overlay's in one with
+(overlay n is RAM bank n).  A machine with 512 KB has 504 KB there.  What
+differs from the REU:
+
+- Copies go through the window at `$a000`: the bank is chosen, the bytes
+  are moved, and the bank that was chosen before is chosen again.  So the
+  main memory end of a copy must not itself be in `$a000-$bfff`.
+- `xmem.map(at)` chooses the bank of that address and returns where the
+  byte is; the bank stays chosen.  `xmem.map_room(at)` says how many bytes
+  from there on are in the same bank.
+- A program that chooses banks itself (`cx16.rambank`) and uses `xmem`
+  keeps its own data in a region that it asks for, not in a bank it picked:
+  nothing stops the two from meeting otherwise.
+- The banked RAM keeps its contents over a reset, so kept regions work as
+  on the REU.  There is no second place for the area.
+- `xmem.OVERLAYS` is `true` in a program with overlays here too, and
+  `xmem.ALWAYS` is `true` in every program, so a library's default can be
+  `const bool USE_XMEM = xmem.OVERLAYS or xmem.ALWAYS`.
+
+**Where there is none.**  `xmem.AVAILABLE` is `false`, `init()` returns false, `reserve`
 and `keep` return 0, and the containers' `open` fails.  So code shared
 between machines is written once:
 
@@ -273,16 +308,59 @@ void xrects.restore(&under)         ; the characters
 (`push` and `pop` are words of the language, so the routines are `save` and
 `restore`.)
 
+### Pages: `xpages`
+
+A large thing in pieces of one size, of which a few are in main memory at a
+time: an editor's text, a table.  `map` gives a page's bytes to read and
+write; only the page mapped last may be used.
+
+```prog8
+%import xpages
+
+ubyte[xpages.STATE] text
+uword slots = memory("slots", 4096, 1)      ; four slots of 1 KB
+...
+void xpages.open(&text, "text", 128, 1024, slots, 4)
+uword ptr = xpages.map(&text, 17)
+ptr[5] = 'x'
+xpages.changed(&text)                       ; it was written to
+```
+
+On the REU a page is fetched into one of up to four slots of main memory,
+and the slot used longest ago is written back, if it was changed, when its
+place is needed.  On the X16 nothing is copied and no slots are needed:
+`map` chooses the page's bank (a page size is a power of two there, 8192
+at most).  The calls are the same.
+
+| | |
+|---|---|
+| `xpages.open(state, name, pages, page_size, slots, slot_count) -> bool` | pages in a scratch region of that name |
+| `xpages.make(state, base, pages, page_size, slots, slot_count)` | pages in a region the caller has (a kept one, say), from `base` on; pass `xpages.aligned(base, page_size)` so that it also works where pages are used in place |
+| `xpages.map(state, page) -> uword` | the page's bytes, until the next `map`; 0 for a page that is not there |
+| `xpages.changed(state)` | the page mapped last was written to |
+| `xpages.sync(state)` | writes every changed page back: extended memory then has what main memory has |
+| `xpages.discard(state)` | forgets what is in the slots without writing it |
+| `xpages.address_of(state, page) -> long` | where a page is in extended memory |
+| `xpages.count(state)`, `xpages.page_size(state)` | |
+
+Bytes from one page to another go through a buffer of the caller's, a
+piece at a time.  Call `sync` before the program ends when the pages are in
+a kept region.
+
 ## Not there yet
 
-- More containers: a ring (a stream whose front is dropped as it is read)
-  and a cache of pages; file to region and back.
-- Extended memory behind the module on the Commander X16 (banked RAM) and
-  the MEGA65 (attic RAM): there it is the module that says no for now.
+- More containers: a ring (a stream whose front is dropped as it is read);
+  file to region and back.
+- Extended memory behind the module on the MEGA65 (attic RAM), the C128's
+  second RAM bank, the Atari 130XE, the Apple II's auxiliary memory and
+  the TRS-80 Model 4's second 64 KB: there it is the module that says no
+  for now.
 
 ## Tested
 
-`make reucheck` in the compiler's repository, in VICE: regions with an REU
+`make reucheck` in the compiler's repository.  On the X16, in x16emu:
+regions with a second `init()`, the stream and the stack, pages in place,
+and regions beside a program's overlays.  In VICE: regions with an REU
 of 128 KB to 16 MB and without one, on the C64 and the C128; a second
 `init()` standing for the next program; programs with overlays and regions
 in one REU with the area at 0 and at $080000; the REU's image read on the
