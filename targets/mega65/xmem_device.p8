@@ -63,19 +63,19 @@ xdev {
         return stays
     }
 
-    sub size() -> long {
-        return bytes
+    sub pages() -> uword {
+        return mkword(lsb(msw(bytes)), msb(lsw(bytes)))
     }
 
     sub size_kb() -> uword {
         return msw(bytes) * 64 + (lsw(bytes) >> 10)
     }
 
-    sub first() -> long {
+    sub first() -> uword {
         return 0
     }
 
-    sub alternative() -> long {
+    sub alternative() -> uword {
         return 0
     }
 
@@ -83,13 +83,13 @@ xdev {
         return false
     }
 
-    sub forced() -> long {
-        return -1
+    sub forced() -> uword {
+        return $ffff
     }
 
-    ; the catalog (the overlays are before address 0)
-    sub reserved() -> long {
-        return $1000
+    ; the catalog (the overlays are before address 0), in pieces of 256 bytes
+    sub reserved() -> uword {
+        return 16
     }
 
     ; how many bytes from an address on are in the same 64 KB (the controller counts in
@@ -161,9 +161,9 @@ xdev {
         txt.print("the attic ram is full of kept data")
     }
 
-    sub say_needs(long need) {
+    sub say_needs(uword need) {
         txt.print("needs ")
-        txt.print_uw(msw(need) * 64 + (lsw(need) >> 10) + 1)
+        txt.print_uw(need / 4 + 1)
         txt.print(" kb of attic ram")
     }
 }

@@ -35,19 +35,19 @@ xdev {
         return true
     }
 
-    sub size() -> long {
-        return mklong(0, lsb(banks >> 3), lsb(banks << 5), 0)      ; banks * $2000
+    sub pages() -> uword {
+        return banks * 32               ; (of 256 bytes)
     }
 
     sub size_kb() -> uword {
         return banks * 8
     }
 
-    sub first() -> long {
+    sub first() -> uword {
         return 0
     }
 
-    sub alternative() -> long {
+    sub alternative() -> uword {
         return 0
     }
 
@@ -55,13 +55,13 @@ xdev {
         return false
     }
 
-    sub forced() -> long {
-        return -1
+    sub forced() -> uword {
+        return $ffff
     }
 
-    ; the catalog (the overlays are in banks before address 0)
-    sub reserved() -> long {
-        return $1000
+    ; the catalog (the overlays are in banks before address 0), in pieces of 256 bytes
+    sub reserved() -> uword {
+        return 16
     }
 
     ; the RAM bank of an address, and where in the window it is
@@ -148,9 +148,9 @@ xdev {
         txt.print("the banked ram is full of kept data")
     }
 
-    sub say_needs(long need) {
+    sub say_needs(uword need) {
         txt.print("needs ")
-        txt.print_uw(msw(need) * 64 + (lsw(need) >> 10) + 1)
+        txt.print_uw(need / 4 + 1)
         txt.print(" kb of banked ram")
     }
 

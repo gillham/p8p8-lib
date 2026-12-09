@@ -316,7 +316,7 @@ load
         lda  base
         jsr  signed
         bne  +
-        lda  #$16               ; its floor: three bytes, read into probe+0, +1, +2
+        lda  #$18               ; its floor: three bytes, read into probe+0, +1, +2
         sta  small_at
         ldy  #0
 -       sty  small_y

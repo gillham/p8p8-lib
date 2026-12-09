@@ -15,7 +15,9 @@ xmem {
     const bool OVERLAYS = false         ; (overlays here, if any, are not in memory of xmem's)
     const bool ALWAYS = false
     const bool MAPPED = false
-    long base = 0
+    uword base_page = 0
+    uword next_page = 0
+    uword floor_page = 0
 
     bool ready = false
     bool catalog = false
@@ -93,5 +95,33 @@ xmem {
     }
 
     sub fetch_rect(uword address, ubyte width, ubyte height, uword stride, long at) {
+    }
+}
+
+; (the containers call the device)
+xdev {
+    %option ignore_unused
+
+    const bool ALWAYS = false
+    const bool MAPPED = false
+
+    sub stash(uword address, long at, uword count) {
+    }
+
+    sub fetch(uword address, long at, uword count) {
+    }
+
+    sub stash_rect(uword address, ubyte width, ubyte height, uword stride, long at) {
+    }
+
+    sub fetch_rect(uword address, ubyte width, ubyte height, uword stride, long at) {
+    }
+
+    sub map(long at) -> uword {
+        return 0
+    }
+
+    sub pages() -> uword {
+        return 0
     }
 }

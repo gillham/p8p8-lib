@@ -13,44 +13,83 @@
 ; slots in main memory that the caller gives; the slot used longest ago is written back,
 ; if it was changed, when its place is needed.  Where it can be used in place (the X16's
 ; banked RAM, xmem.MAPPED) there are no slots and nothing is copied: map() chooses the
-; bank.  A page size is then a power of two, 8192 at most.
+; bank.
 ;
-; The state is 30 bytes of the caller's (ubyte[xpages.STATE] text), whose address every
-; routine takes first.
+; A page's size is a multiple of 256 bytes (where pages are used in place: a power of
+; two, 8192 at most), and the pages start at a multiple of 256, as every region of
+; xmem's does.
+;
+; The state is 34 bytes of the caller's (ubyte[xpages.STATE] text), whose address every
+; routine takes first.  A program may have several; the one used last is worked on in
+; this module's own memory, so staying with one costs nothing.
 
 %import xmem
 
 xpages {
     %option ignore_unused
 
-    const ubyte STATE = 30
-    const ubyte S_BASE = 0          ; where page 0 is (long)
-    const ubyte S_SIZE = 4          ; a page's size
-    const ubyte S_PAGES = 6         ; how many pages
-    const ubyte S_SLOTS = 8         ; the slots' memory
-    const ubyte S_NSLOTS = 10
-    const ubyte S_CLOCK = 11        ; counts the uses
-    const ubyte S_CURRENT = 12      ; the slot of the page mapped last; 255: none
-    const ubyte S_SLOT = 13         ; for each slot: its page (2; $ffff: none), changed, when used last
+    const ubyte STATE = 34
+    const ubyte S_BASE = 0          ; where page 0 is, in pieces of 256 bytes (2)
+    const ubyte S_SIZE = 2          ; a page's size in pieces of 256 bytes
+    const ubyte S_NSLOTS = 3
+    const ubyte S_PAGES = 4         ; how many pages (2)
+    const ubyte S_CLOCK = 6         ; counts the uses
+    const ubyte S_CURRENT = 7       ; the slot of the page mapped last; 255: none
+    const ubyte S_SLOT = 8          ; for each slot, 6 bytes:
+    const ubyte SL_AT = 0           ;   where it is in main memory (2)
+    const ubyte SL_PAGE = 2         ;   its page (2; $ffff: none)
+    const ubyte SL_CHANGED = 4
+    const ubyte SL_USED = 5         ;   when it was used last
+    const ubyte SLOT_BYTES = 6
     const ubyte MAX_SLOTS = 4
     const uword NO_PAGE = $ffff
 
+    uword mine = 0                  ; the state that `work` is of
+    ubyte[STATE] work
+
     ; Pages in a region that the caller has, from `base` on.  `slots` is slot_count *
-    ; page_size bytes of main memory (not needed where xmem.MAPPED).
+    ; page_size bytes of main memory in one piece (slot() puts a slot elsewhere); none
+    ; are needed where xmem.MAPPED.
     sub make(uword state, long base, uword pages, uword page_size, uword slots, ubyte slot_count) {
+        use(state)
         if slot_count > MAX_SLOTS
             slot_count = MAX_SLOTS
-        pokel(state + S_BASE, base)
-        pokew(state + S_SIZE, page_size)
-        pokew(state + S_PAGES, pages)
-        pokew(state + S_SLOTS, slots)
-        @(state + S_NSLOTS) = slot_count
-        discard(state)
+        work[S_BASE] = msb(lsw(base))
+        work[S_BASE + 1] = lsb(msw(base))
+        work[S_SIZE] = msb(page_size)
+        work[S_NSLOTS] = slot_count
+        work[S_PAGES] = lsb(pages)
+        work[S_PAGES + 1] = msb(pages)
+        ubyte s
+        ubyte at = S_SLOT
+        for s in 0 to MAX_SLOTS - 1 {
+            work[at + SL_AT] = lsb(slots)
+            work[at + SL_AT + 1] = msb(slots)
+            slots += page_size
+            at += SLOT_BYTES
+        }
+        forget()
+    }
+
+    ; Slot n (0 to 3) is at this address, not behind the one before it: for a program
+    ; whose free memory is in several pieces.  After make() or open(); there are then
+    ; at least n + 1 slots.
+    sub slot(uword state, ubyte n, uword address) {
+        use(state)
+        if n >= MAX_SLOTS
+            return
+        ubyte at = S_SLOT + n * SLOT_BYTES
+        work[at + SL_AT] = lsb(address)
+        work[at + SL_AT + 1] = msb(address)
+        if work[S_NSLOTS] <= n
+            work[S_NSLOTS] = n + 1
     }
 
     ; Pages in a scratch region of this name (xmem.reserve).  False when there is no room.
     sub open(uword state, str name, uword pages, uword page_size, uword slots, ubyte slot_count) -> bool {
-        long size = bytes_of(pages, page_size)
+        long size = 0
+        repeat pages
+            size += page_size
         if xmem.MAPPED
             size += page_size                   ; (room to start on a page's boundary)
         long base = xmem.reserve(name, size)
@@ -74,122 +113,132 @@ xpages {
         return base
     }
 
-    sub bytes_of(uword pages, uword page_size) -> long {
-        long total = 0
-        repeat pages
-            total += page_size
-        return total
-    }
-
     ; A page's bytes in main memory, until the next map().  0 for a page that is not there.
     sub map(uword state, uword page) -> uword {
-        if page >= peekw(state + S_PAGES)
+        use(state)
+        if page >= mkword(work[S_PAGES + 1], work[S_PAGES])
             return 0
         if xmem.MAPPED
-            return xmem.map(address_of(state, page))
-        ubyte count = @(state + S_NSLOTS)
+            return xdev.map(place_of(page))
+        ubyte count = work[S_NSLOTS]
         if count == 0
             return 0
         ; a use more (when the count comes round, all slots are as old as each other)
-        ubyte clock = @(state + S_CLOCK) + 1
         ubyte s
-        if clock == 0 {
-            for s in 0 to count - 1
-                @(state + S_SLOT + s * 4 + 3) = 0
-            clock = 1
+        ubyte at
+        work[S_CLOCK]++
+        if work[S_CLOCK] == 0 {
+            at = S_SLOT
+            for s in 0 to MAX_SLOTS - 1 {
+                work[at + SL_USED] = 0
+                at += SLOT_BYTES
+            }
+            work[S_CLOCK] = 1
         }
-        @(state + S_CLOCK) = clock
-        ; in a slot already?
-        ubyte oldest = 0
+        ; in a slot already?  if not, which was used longest ago (a free one before any)
+        ubyte oldest = S_SLOT
         ubyte oldest_age = 255
+        at = S_SLOT
         for s in 0 to count - 1 {
-            uword entry = state + S_SLOT + s * 4
-            if peekw(entry) == page {
-                @(entry + 3) = clock
-                @(state + S_CURRENT) = s
-                return slot_address(state, s)
+            if work[at + SL_PAGE] == lsb(page) and work[at + SL_PAGE + 1] == msb(page) {
+                oldest = at
+                goto found
             }
-            if peekw(entry) == NO_PAGE {
-                if oldest_age != 0 {
-                    oldest = s
-                    oldest_age = 0              ; (a free slot before any used one)
-                }
+            ubyte age = work[at + SL_USED]
+            if work[at + SL_PAGE + 1] == $ff
+                age = 0
+            if age < oldest_age {
+                oldest = at
+                oldest_age = age
             }
-            else if @(entry + 3) < oldest_age {
-                oldest = s
-                oldest_age = @(entry + 3)
-            }
+            at += SLOT_BYTES
         }
-        ; no: the slot used longest ago makes room
-        write_back(state, oldest)
-        entry = state + S_SLOT + oldest * 4
-        uword place = slot_address(state, oldest)
-        xmem.fetch(place, address_of(state, page), peekw(state + S_SIZE))
-        pokew(entry, page)
-        @(entry + 2) = 0
-        @(entry + 3) = clock
-        @(state + S_CURRENT) = oldest
-        return place
+        write_back(oldest)
+        work[oldest + SL_PAGE] = lsb(page)
+        work[oldest + SL_PAGE + 1] = msb(page)
+        xdev.fetch(mkword(work[oldest + SL_AT + 1], work[oldest + SL_AT]), place_of(page), mkword(work[S_SIZE], 0))
+found:
+        work[oldest + SL_USED] = work[S_CLOCK]
+        work[S_CURRENT] = oldest
+        return mkword(work[oldest + SL_AT + 1], work[oldest + SL_AT])
     }
 
     ; The page mapped last was written to.
     sub changed(uword state) {
-        ubyte s = @(state + S_CURRENT)
-        if s != 255
-            @(state + S_SLOT + s * 4 + 2) = 1
+        use(state)
+        if work[S_CURRENT] != 255
+            work[work[S_CURRENT] + SL_CHANGED] = 1
     }
 
     ; Every changed page into extended memory: it then has what main memory has (before
     ; the program ends, or when what is kept has to be found after a reset).
     sub sync(uword state) {
-        if xmem.MAPPED
-            return
-        ubyte s
-        ubyte count = @(state + S_NSLOTS)
-        if count == 0
-            return
-        for s in 0 to count - 1
-            write_back(state, s)
+        use(state)
+        ubyte at = S_SLOT
+        repeat MAX_SLOTS {
+            write_back(at)
+            at += SLOT_BYTES
+        }
     }
 
     ; What is in the slots is forgotten, written back or not (after the pages were
     ; changed from elsewhere, or to start again).
     sub discard(uword state) {
-        @(state + S_CLOCK) = 0
-        @(state + S_CURRENT) = 255
-        ubyte s
-        for s in 0 to MAX_SLOTS - 1 {
-            pokew(state + S_SLOT + s * 4, NO_PAGE)
-            @(state + S_SLOT + s * 4 + 2) = 0
-            @(state + S_SLOT + s * 4 + 3) = 0
-        }
+        use(state)
+        forget()
     }
 
     sub count(uword state) -> uword {
-        return peekw(state + S_PAGES)
+        use(state)
+        return mkword(work[S_PAGES + 1], work[S_PAGES])
     }
 
     sub page_size(uword state) -> uword {
-        return peekw(state + S_SIZE)
+        use(state)
+        return mkword(work[S_SIZE], 0)
     }
 
     ; where a page is in extended memory
     sub address_of(uword state, uword page) -> long {
-        return peekl(state + S_BASE) + bytes_of(page, peekw(state + S_SIZE))
+        use(state)
+        return place_of(page)
     }
 
-    sub slot_address(uword state, ubyte s) -> uword {
-        uword place = peekw(state + S_SLOTS)
-        repeat s
-            place += peekw(state + S_SIZE)
-        return place
-    }
+    ; ---- inside: on `work` ----
 
-    sub write_back(uword state, ubyte s) {
-        uword entry = state + S_SLOT + s * 4
-        if peekw(entry) == NO_PAGE or @(entry + 2) == 0
+    ; `work` becomes this state's: the one it was goes back to where it belongs
+    sub use(uword state) {
+        if state == mine
             return
-        xmem.stash(slot_address(state, s), address_of(state, peekw(entry)), peekw(state + S_SIZE))
-        @(entry + 2) = 0
+        if mine != 0
+            sys.memcopy(&work, mine, STATE)
+        sys.memcopy(state, &work, STATE)
+        mine = state
+    }
+
+    sub place_of(uword page) -> long {
+        uword where = mkword(work[S_BASE + 1], work[S_BASE]) + page * work[S_SIZE]
+        return mklong(0, msb(where), lsb(where), 0)
+    }
+
+    sub forget() {
+        work[S_CLOCK] = 0
+        work[S_CURRENT] = 255
+        ubyte at = S_SLOT
+        repeat MAX_SLOTS {
+            work[at + SL_PAGE] = $ff
+            work[at + SL_PAGE + 1] = $ff
+            work[at + SL_CHANGED] = 0
+            work[at + SL_USED] = 0
+            at += SLOT_BYTES
+        }
+    }
+
+    ; the slot whose bytes are at `at` in work, into extended memory if it was changed
+    sub write_back(ubyte at) {
+        if work[at + SL_CHANGED] == 0
+            return
+        xdev.stash(mkword(work[at + SL_AT + 1], work[at + SL_AT]), place_of(mkword(work[at + SL_PAGE + 1], work[at + SL_PAGE])), mkword(work[S_SIZE], 0))
+        work[at + SL_CHANGED] = 0
     }
 }

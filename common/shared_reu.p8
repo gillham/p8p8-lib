@@ -103,25 +103,23 @@ reu {
         for i in 0 to 7
             probe_mark[i] = probe_zero[i] ^ 255     ; (so never what bank 0 has)
         probe_copy(&probe_mark, bank, SWAP)         ; the marker in, the bank's bytes out
-        probe_copy(&probe_back, bank, FETCH)
-        bool there = true
-        for i in 0 to 7 {
-            if probe_back[i] != probe_zero[i] ^ 255
-                there = false
-        }
-        if there and bank != 0 {
-            ; a smaller REU shows its banks again above its size: then bank 0 has it now
-            probe_copy(&probe_back, 0, FETCH)
-            bool same = true
-            for i in 0 to 7 {
-                if probe_back[i] != probe_zero[i] ^ 255
-                    same = false
-            }
-            if same
-                there = false
-        }
+        bool there = marked(bank)
+        ; a smaller REU shows its banks again above its size: then bank 0 has it now
+        if there and bank != 0 and marked(0)
+            there = false
         probe_copy(&probe_mark, bank, STASH)        ; the bank's bytes back
         return there
+    }
+
+    ; does this bank have the marker?
+    sub marked(ubyte bank) -> bool {
+        probe_copy(&probe_back, bank, FETCH)
+        ubyte i
+        for i in 0 to 7 {
+            if probe_back[i] != probe_zero[i] ^ 255
+                return false
+        }
+        return true
     }
 
     sub probe_copy(uword address, ubyte bank, ubyte command) {

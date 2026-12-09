@@ -67,7 +67,7 @@ xstream {
         long length = peekl(state + S_LENGTH)
         if length + count > peekl(state + S_SIZE)
             return false
-        xmem.stash(address, peekl(state + S_BASE) + length, count)
+        xdev.stash(address, peekl(state + S_BASE) + length, count)
         pokel(state + S_LENGTH, length + count)
         return true
     }
@@ -79,7 +79,7 @@ xstream {
             return 0
         if left < count
             count = lsw(left)
-        xmem.fetch(address, peekl(state + S_BASE) + position, count)
+        xdev.fetch(address, peekl(state + S_BASE) + position, count)
         return count
     }
 

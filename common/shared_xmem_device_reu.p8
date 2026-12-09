@@ -14,24 +14,27 @@ xdev {
         return reu.detect() != 0
     }
 
-    sub size() -> long {
-        return reu.size()
+    sub pages() -> uword {
+        if reu.banks >= 256
+            return $ffff                ; (16 MB less 256 bytes: the count has 16 bits)
+        return reu.banks << 8
     }
 
     sub size_kb() -> uword {
         return reu.size_kb()
     }
 
-    ; Where the area starts: at 0, or at $080000 on an REU that has more than 512 KB (the
-    ; first 512 KB are then left to programs that know no more than that).  xmem takes
-    ; the one where a catalog is; without a catalog the second from 2 MB on.
-    sub first() -> long {
+    ; Where the area starts, in pieces of 256 bytes: at 0, or at $080000 on an REU that
+    ; has more than 512 KB (the first 512 KB are then left to programs that know no more
+    ; than that).  xmem takes the one where a catalog is; without a catalog the second
+    ; from 2 MB on.
+    sub first() -> uword {
         return 0
     }
 
-    sub alternative() -> long {
+    sub alternative() -> uword {
         if reu.banks > 8
-            return $080000
+            return $0800
         return 0
     }
 
@@ -39,26 +42,36 @@ xdev {
         return reu.banks >= 32
     }
 
-    ; a program with overlays: where their own code has the area (overlay_reu.asm)
-    sub forced() -> long {
+    ; a program with overlays: where their own code has the area (overlay_reu.asm);
+    ; $ffff: nothing says
+    sub forced() -> uword {
         if overlay_count() != 0
-            return mklong2(overlay_base(), 0)
-        return -1
+            return mkword(overlay_base(), 0)
+        return $ffff
     }
 
     ; the catalog and the program's overlays, $1000 bytes each: what lies before the
     ; scratch regions
-    sub reserved() -> long {
-        uword blocks = overlay_count() as uword + 1
-        return mklong(0, lsb(blocks >> 4), lsb(blocks << 4), 0)
+    sub reserved() -> uword {
+        return (overlay_count() as uword + 1) * 16
     }
 
     sub stash(uword address, long at, uword count) {
-        reu.stash(address, at, count)
+        reu.t_main = address
+        reu.t_reu = at
+        reu.t_count = count
+        reu.t_control = 0
+        reu.t_command = reu.STASH
+        reu.transfer()
     }
 
     sub fetch(uword address, long at, uword count) {
-        reu.fetch(address, at, count)
+        reu.t_main = address
+        reu.t_reu = at
+        reu.t_count = count
+        reu.t_control = 0
+        reu.t_command = reu.FETCH
+        reu.transfer()
     }
 
     sub stash_rect(uword address, ubyte width, ubyte height, uword stride, long at) {
@@ -86,12 +99,14 @@ xdev {
     }
 
     ; the smallest REU that this much fits in (from 2 MB on the first 512 KB are left alone)
-    sub say_needs(long need) {
+    sub say_needs(uword need) {
         uword kb = 128
         repeat 8 {
-            long room = mklong2(kb >> 6, 0)
+            uword room = $ffff
+            if kb < 16384
+                room = kb * 4
             if kb >= 2048
-                room -= $080000
+                room -= $0800
             if room >= need {
                 txt.print("needs an reu of at least ")
                 txt.print_uw(kb)

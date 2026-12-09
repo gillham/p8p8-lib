@@ -19,7 +19,7 @@ xdev {
     const bool MAPPED = false
 
     const uword BANK1_START = $0400
-    const long BANK1_SIZE = $f800       ; up to $fbff
+    const uword BANK1_PAGES = $f8       ; up to $fbff
     const uword COPY_AT = $0200
     const ubyte COPY_SIZE = 120
 
@@ -31,10 +31,12 @@ xdev {
         return true
     }
 
-    sub size() -> long {
-        if use_reu
-            return reu.size()
-        return BANK1_SIZE
+    sub pages() -> uword {
+        if not use_reu
+            return BANK1_PAGES
+        if reu.banks >= 256
+            return $ffff
+        return reu.banks << 8
     }
 
     sub size_kb() -> uword {
@@ -43,13 +45,13 @@ xdev {
         return 62
     }
 
-    sub first() -> long {
+    sub first() -> uword {
         return 0
     }
 
-    sub alternative() -> long {
+    sub alternative() -> uword {
         if use_reu and reu.banks > 8
-            return $080000
+            return $0800
         return 0
     }
 
@@ -57,17 +59,16 @@ xdev {
         return use_reu and reu.banks >= 32
     }
 
-    sub forced() -> long {
+    sub forced() -> uword {
         if use_reu and overlay_count() != 0
-            return mklong2(overlay_base(), 0)
-        return -1
+            return mkword(overlay_base(), 0)
+        return $ffff
     }
 
-    sub reserved() -> long {
+    sub reserved() -> uword {
         if not use_reu
-            return $1000
-        uword blocks = overlay_count() as uword + 1
-        return mklong(0, lsb(blocks >> 4), lsb(blocks << 4), 0)
+            return 16
+        return (overlay_count() as uword + 1) * 16
     }
 
     sub stash(uword address, long at, uword count) {
@@ -141,16 +142,18 @@ xdev {
             txt.print("bank 1 is full of kept data")
     }
 
-    sub say_needs(long need) {
-        if not use_reu and need <= BANK1_SIZE {
+    sub say_needs(uword need) {
+        if not use_reu and need <= BANK1_PAGES {
             say_full()
             return
         }
         uword kb = 128
         repeat 8 {
-            long room = mklong2(kb >> 6, 0)
+            uword room = $ffff
+            if kb < 16384
+                room = kb * 4
             if kb >= 2048
-                room -= $080000
+                room -= $0800
             if room >= need {
                 txt.print("needs an reu of at least ")
                 txt.print_uw(kb)

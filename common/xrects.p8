@@ -57,12 +57,12 @@ xrects {
         if top + bytes + RECORD > peekl(state + S_SIZE)
             return false
         long at = peekl(state + S_BASE) + top
-        xmem.stash_rect(address, width, height, stride, at)
+        xdev.stash_rect(address, width, height, stride, at)
         pokew(&record, address)
         record[2] = width
         record[3] = height
         pokew(&record + 4, stride)
-        xmem.stash(&record, at + bytes, RECORD)
+        xdev.stash(&record, at + bytes, RECORD)
         pokel(state + S_TOP, top + bytes + RECORD)
         pokew(state + S_COUNT, peekw(state + S_COUNT) + 1)
         return true
@@ -84,10 +84,10 @@ xrects {
             return false
         long top = peekl(state + S_TOP) - RECORD
         long base = peekl(state + S_BASE)
-        xmem.fetch(&record, base + top, RECORD)
+        xdev.fetch(&record, base + top, RECORD)
         top -= record[2] as uword * record[3]
         if restore
-            xmem.fetch_rect(peekw(&record), record[2], record[3], peekw(&record + 4), base + top)
+            xdev.fetch_rect(peekw(&record), record[2], record[3], peekw(&record + 4), base + top)
         pokel(state + S_TOP, top)
         pokew(state + S_COUNT, peekw(state + S_COUNT) - 1)
         return true

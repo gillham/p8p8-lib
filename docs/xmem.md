@@ -41,7 +41,8 @@ same on every machine; on the C64 and the C128 they are the `reu` module's
 | its address | the same in every run of the same program on the same REU | where it was made |
 
 A library reserves what it needs under a name of its own (start it with the
-library's name: `uilib_save`).  Names are up to 12 characters.
+library's name: `uilib_save`).  Names are up to 12 characters.  A region
+starts at a multiple of 256 bytes and its size is rounded up to one.
 
 ## The routines
 
@@ -348,11 +349,18 @@ On the REU a page is fetched into one of up to four slots of main memory,
 and the slot used longest ago is written back, if it was changed, when its
 place is needed.  On the X16 nothing is copied and no slots are needed:
 `map` chooses the page's bank (a page size is a power of two there, 8192
-at most).  The calls are the same.
+at most).  The calls are the same.  A page's size is a multiple of 256
+bytes everywhere.
+
+The state of the pages used last is worked on in the module's own memory,
+so a program with one set of pages pays nothing for the state being the
+caller's; with several, 34 bytes are copied each way when it changes from
+one to another.
 
 | | |
 |---|---|
-| `xpages.open(state, name, pages, page_size, slots, slot_count) -> bool` | pages in a scratch region of that name |
+| `xpages.open(state, name, pages, page_size, slots, slot_count) -> bool` | pages in a scratch region of that name.  `slots` is `slot_count * page_size` bytes of main memory in one piece |
+| `xpages.slot(state, n, address)` | slot `n` (0 to 3) is at this address, not behind the one before: for a program whose free memory is in several pieces.  After `open` or `make` |
 | `xpages.make(state, base, pages, page_size, slots, slot_count)` | pages in a region the caller has (a kept one, say), from `base` on; pass `xpages.aligned(base, page_size)` so that it also works where pages are used in place |
 | `xpages.map(state, page) -> uword` | the page's bytes, until the next `map`; 0 for a page that is not there |
 | `xpages.changed(state)` | the page mapped last was written to |
@@ -373,7 +381,8 @@ a kept region.
   auxiliary memory and the TRS-80 Model 4's second 64 KB: there it is the
   module that says no for now.  On a MEGA65 without attic RAM, its chip RAM
   banks 4 and 5.
-- A smaller `xmem`: with `xpages` it adds some 5.7 KB to a C64 program.
+- A smaller `xmem` still: with `xpages` it adds some 4.6 KB to a C64
+  program (5.7 KB before it counted in pieces of 256 bytes).
 
 ## Tested
 

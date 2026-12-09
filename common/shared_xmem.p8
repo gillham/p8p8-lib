@@ -13,7 +13,9 @@
 ;       behind them     scratch regions, upwards
 ;       the end         kept regions, downwards
 ;
-; An address is a long, from 0 to the memory's size.  The machine is behind the module
+; An address is a long, from 0 to the memory's size.  A region starts on a multiple of
+; 256 bytes and its size is rounded up to one: inside, everything is counted in such
+; pieces ("pages" below), in 16 bits.  The machine is behind the module
 ; xmem_device (block xdev), which this one imports: finding the memory, the copies,
 ; and where the area starts.  (docs/XMEM-DESIGN.md of the compiler has the design.)
 
@@ -52,25 +54,29 @@ xmem {
     const ubyte ENTRY_SIZE = 32
     const ubyte NAME_SIZE = 12
 
-    ; an entry's bytes
-    const ubyte E_KIND = 12
-    const ubyte E_ADDRESS = 13          ; 3 bytes
-    const ubyte E_SIZE = 16             ; 3 bytes
-    const ubyte E_USED = 19             ; 3 bytes
-    const ubyte E_ID = 22               ; 2 bytes
-    const ubyte E_OWNER = 24            ; 6 bytes
+    ; an entry's bytes: the name (12), then
+    const ubyte E_ADDRESS = 12          ; 4 bytes
+    const ubyte E_SIZE = 16             ; 4 bytes
+    const ubyte E_USED = 20             ; 4 bytes
+    const ubyte E_ID = 24               ; 2 bytes
+    const ubyte E_KIND = 26
     const ubyte E_CHECK = 30            ; 2 bytes
+    ; the header's: "P8XM", the version (1), the area's bank, then
+    const ubyte H_FLOOR = 8             ; 4 bytes
+    const ubyte H_CHECK = 14            ; 2 bytes
 
-    bool ready              ; there is an REU, and init() was called
-    long base               ; where the area starts
-    ubyte base_bank         ; the 64 KB bank of that (the REU: 0 or 8)
+    bool ready              ; there is extended memory, and init() was called
+    ubyte base_bank         ; the 64 KB bank where the area starts (the REU: 0 or 8)
     ubyte base_choice = 255 ; set before init() to a bank to say where; 255: found (see init)
-    bool catalog            ; there is a catalog in the REU
-    long next               ; where the next scratch region goes
-    long floor              ; the lowest address of a kept region (the REU's end without one)
-    long wanted             ; how much was asked for in all
+    bool catalog            ; there is a catalog in the memory
     bool failed             ; something that was asked for was not there
     bool found              ; keep(): the region was there already
+
+    ; in pieces of 256 bytes:
+    uword base_page         ; where the area starts
+    uword next_page         ; where the next scratch region goes
+    uword floor_page        ; the lowest kept region (the memory's end without one)
+    uword wanted_pages      ; how much was asked for in all
 
     ; what find() and keep() found
     long region_size
@@ -93,29 +99,28 @@ xmem {
         catalog = false
         failed = false
         found = false
-        wanted = 0
+        wanted_pages = 0
         if not xdev.detect()
             return false
         ready = true
-        base = xdev.first()
-        long forced = xdev.forced()
-        long other = xdev.alternative()
-        if forced >= 0
-            base = forced
+        base_page = xdev.first()
+        uword other = xdev.alternative()
+        if xdev.forced() != $ffff
+            base_page = xdev.forced()
         else if base_choice != 255
-            base = mklong2(base_choice, 0)
+            base_page = mkword(base_choice, 0)
         else if other != 0 {
             if signed(other)
-                base = other
-            else if not signed(base) and xdev.prefers_alternative()
-                base = other
+                base_page = other
+            else if not signed(base_page) and xdev.prefers_alternative()
+                base_page = other
         }
-        base_bank = lsb(msw(base))
-        next = base + xdev.reserved()
-        floor = xdev.size()
+        base_bank = msb(base_page)
+        next_page = base_page + xdev.reserved()
+        floor_page = xdev.pages()
         if read_header() {
             catalog = true
-            floor = get3(&header + 6)
+            floor_page = mkword(header[H_FLOOR + 2], header[H_FLOOR + 1])
             drop_scratch()
         }
         return true
@@ -133,31 +138,14 @@ xmem {
     sub free() -> long {
         if not ready
             return 0
-        return floor - next
+        return long_of(floor_page - next_page)
     }
 
     ; A region for this run.  Returns its address, or 0 when there is no room (or no
-    ; REU): then `failed` is set, and require() says what the program needs.  Asking
-    ; again for a name of this run gives the same region.
+    ; extended memory): then `failed` is set, and require() says what the program needs.
+    ; Asking again for a name of this run gives the same region.
     sub reserve(str name, long size) -> long {
-        wanted += size
-        if not ready {
-            failed = true
-            return 0
-        }
-        ensure()
-        ubyte at = lookup(name)
-        if at != 255 and entry[E_KIND] == SCRATCH
-            return get3(&entry + E_ADDRESS)
-        if at != 255 or free_slot == 255 or next + size > floor {
-            failed = true
-            return 0
-        }
-        long address = next
-        new_entry(name, SCRATCH, address, size)
-        store_entry(free_slot)
-        next += size
-        return address
+        return claim(name, size, SCRATCH)
     }
 
     ; A region that stays.  If one of this name is there, that is it (`found` is true,
@@ -165,30 +153,42 @@ xmem {
     ; size than asked for).  Otherwise it is made, with nothing in it (`found` false).
     ; Returns 0 when it cannot be made.
     sub keep(str name, long size) -> long {
+        return claim(name, size, KEPT)
+    }
+
+    sub claim(str name, long size, ubyte kind) -> long {
         found = false
-        if not ready {
-            wanted += size
-            failed = true
-            return 0
+        uword pages = pages_of(size)
+        if ready {
+            ensure()
+            ubyte at = lookup(name)
+            if at != 255 {
+                if entry[E_KIND] == kind {
+                    found = true
+                    region_values()
+                    return long_of(entry_page())
+                }
+            }
+            else if free_slot != 255 and floor_page - next_page >= pages {
+                want(pages)
+                uword where = next_page
+                if kind == KEPT {
+                    floor_page -= pages
+                    where = floor_page
+                }
+                else
+                    next_page += pages
+                new_entry(name, kind, where, pages)
+                store_entry(free_slot)
+                if kind == KEPT
+                    write_header()
+                region_values()
+                return long_of(where)
+            }
         }
-        ensure()
-        ubyte at = lookup(name)
-        if at != 255 and entry[E_KIND] == KEPT {
-            found = true
-            region_values()
-            return get3(&entry + E_ADDRESS)
-        }
-        wanted += size
-        if at != 255 or free_slot == 255 or floor - size < next {
-            failed = true
-            return 0
-        }
-        floor -= size
-        new_entry(name, KEPT, floor, size)
-        store_entry(free_slot)
-        write_header()
-        region_values()
-        return floor
+        want(pages)
+        failed = true
+        return 0
     }
 
     ; Is there a region of this name?  Its address, or 0; region_size, region_used and
@@ -196,11 +196,10 @@ xmem {
     sub find(str name) -> long {
         if not ready or not catalog
             return 0
-        ubyte at = lookup(name)
-        if at == 255
+        if lookup(name) == 255
             return 0
         region_values()
-        return get3(&entry + E_ADDRESS)
+        return long_of(entry_page())
     }
 
     ; How many bytes of the region are in use, and a number for what they are (a format,
@@ -211,8 +210,11 @@ xmem {
         ubyte at = lookup(name)
         if at == 255
             return
-        put3(&entry + E_USED, used)
-        pokew(&entry + E_ID, id)
+        entry[E_USED] = lsb(lsw(used))
+        entry[E_USED + 1] = msb(lsw(used))
+        entry[E_USED + 2] = lsb(msw(used))
+        entry[E_ID] = lsb(id)
+        entry[E_ID + 1] = msb(id)
         store_entry(at)
     }
 
@@ -225,21 +227,20 @@ xmem {
         if at == 255
             return
         ubyte kind = entry[E_KIND]
-        long address = get3(&entry + E_ADDRESS)
-        long size = get3(&entry + E_SIZE)
+        uword where = entry_page()
+        uword pages = mkword(entry[E_SIZE + 2], entry[E_SIZE + 1])
         entry[E_KIND] = FREE
         store_entry(at)
         if kind == SCRATCH {
-            if address + size == next
-                next = address
+            if where + pages == next_page
+                next_page = where
         }
         else if kind == KEPT {
-            floor = xdev.size()
+            floor_page = xdev.pages()
             for at in 1 to SLOTS - 1 {
                 if load_entry(at) and entry[E_KIND] == KEPT {
-                    address = get3(&entry + E_ADDRESS)
-                    if address < floor
-                        floor = address
+                    if entry_page() < floor_page
+                        floor_page = entry_page()
                 }
             }
             write_header()
@@ -252,11 +253,11 @@ xmem {
         if ready and not failed
             return true
         ; the catalog, the overlays and what was asked for
-        long need = wanted + xdev.reserved()
-        if ready and need <= xdev.size() - base
+        want(xdev.reserved())
+        if ready and wanted_pages <= xdev.pages() - base_page
             xdev.say_full()                 ; it would fit, were nothing kept
         else
-            xdev.say_needs(need)
+            xdev.say_needs(wanted_pages)
         txt.nl()
         return false
     }
@@ -296,18 +297,44 @@ xmem {
 
     ; ---- inside ----
 
-    ; is there a catalog's start at this address?  (the header is read)
-    sub signed(long at) -> bool {
-        xdev.fetch(&header, at + HEADER_AT, 16)
+    ; a size in pieces of 256 bytes, rounded up ($ffff: more than can be)
+    sub pages_of(long size) -> uword {
+        if msb(msw(size)) != 0
+            return $ffff
+        uword pages = mkword(lsb(msw(size)), msb(lsw(size)))
+        if lsb(lsw(size)) != 0 and pages != $ffff
+            pages++
+        return pages
+    }
+
+    sub long_of(uword pages) -> long {
+        return mklong(0, msb(pages), lsb(pages), 0)
+    }
+
+    sub want(uword pages) {
+        wanted_pages += pages
+        if wanted_pages < pages
+            wanted_pages = $ffff
+    }
+
+    ; where something of the catalog is: `offset` bytes from the area's start
+    sub catalog_at(uword page, uword offset) -> long {
+        page += msb(offset)
+        return mklong(0, msb(page), lsb(page), lsb(offset))
+    }
+
+    ; is there a catalog's start at this page?  (the header is read)
+    sub signed(uword page) -> bool {
+        xdev.fetch(&header, catalog_at(page, HEADER_AT), 16)
         return header[0] == $50 and header[1] == $38 and header[2] == $58 and header[3] == $4d and header[4] == 1
     }
 
     sub read_header() -> bool {
-        if not signed(base)
+        if not signed(base_page)
             return false
         if header[5] != base_bank
             return false
-        return peekw(&header + 14) == checksum(&header, 14)
+        return mkword(header[H_CHECK + 1], header[H_CHECK]) == checksum(&header, H_CHECK)
     }
 
     sub write_header() {
@@ -317,25 +344,32 @@ xmem {
         header[3] = $4d
         header[4] = 1           ; the version
         header[5] = base_bank
-        put3(&header + 6, floor)
         ubyte i
-        for i in 9 to 13
+        for i in 6 to 13
             header[i] = 0
-        pokew(&header + 14, checksum(&header, 14))
-        xdev.stash(&header, base + HEADER_AT, 16)
+        header[H_FLOOR + 1] = lsb(floor_page)
+        header[H_FLOOR + 2] = msb(floor_page)
+        uword sum = checksum(&header, H_CHECK)
+        header[H_CHECK] = lsb(sum)
+        header[H_CHECK + 1] = msb(sum)
+        xdev.stash(&header, catalog_at(base_page, HEADER_AT), 16)
     }
 
     ; a catalog, if there is none yet: an empty one
     sub ensure() {
         if catalog
             return
-        xdev.fill(base, $1000, 0)
+        ubyte i
+        for i in 0 to ENTRY_SIZE - 1
+            entry[i] = 0
+        for i in 0 to SLOTS - 1
+            xdev.stash(&entry, entry_address(i), ENTRY_SIZE)
         write_header()
         catalog = true
     }
 
     sub entry_address(ubyte slot) -> long {
-        return base + (ENTRIES_AT + slot as uword * ENTRY_SIZE)
+        return catalog_at(base_page, ENTRIES_AT + slot as uword * ENTRY_SIZE)
     }
 
     ; the entry of a slot into `entry`; false when the slot is free or its bytes are not
@@ -344,11 +378,13 @@ xmem {
         xdev.fetch(&entry, entry_address(slot), ENTRY_SIZE)
         if entry[E_KIND] == FREE
             return false
-        return peekw(&entry + E_CHECK) == checksum(&entry, E_CHECK)
+        return mkword(entry[E_CHECK + 1], entry[E_CHECK]) == checksum(&entry, E_CHECK)
     }
 
     sub store_entry(ubyte slot) {
-        pokew(&entry + E_CHECK, checksum(&entry, E_CHECK))
+        uword sum = checksum(&entry, E_CHECK)
+        entry[E_CHECK] = lsb(sum)
+        entry[E_CHECK + 1] = msb(sum)
         xdev.stash(&entry, entry_address(slot), ENTRY_SIZE)
     }
 
@@ -380,7 +416,8 @@ xmem {
         return true
     }
 
-    sub new_entry(str name, ubyte kind, long address, long size) {
+    ; (an address and a size are whole pages: their lowest and highest bytes are 0)
+    sub new_entry(str name, ubyte kind, uword where, uword pages) {
         ubyte i
         for i in 0 to ENTRY_SIZE - 1
             entry[i] = 0
@@ -390,14 +427,21 @@ xmem {
             entry[i] = name[i]
         }
         entry[E_KIND] = kind
-        put3(&entry + E_ADDRESS, address)
-        put3(&entry + E_SIZE, size)
+        entry[E_ADDRESS + 1] = lsb(where)
+        entry[E_ADDRESS + 2] = msb(where)
+        entry[E_SIZE + 1] = lsb(pages)
+        entry[E_SIZE + 2] = msb(pages)
+    }
+
+    ; where the entry's region is, in pieces of 256 bytes
+    sub entry_page() -> uword {
+        return mkword(entry[E_ADDRESS + 2], entry[E_ADDRESS + 1])
     }
 
     sub region_values() {
-        region_size = get3(&entry + E_SIZE)
-        region_used = get3(&entry + E_USED)
-        region_id = peekw(&entry + E_ID)
+        region_size = mklong(0, entry[E_SIZE + 2], entry[E_SIZE + 1], 0)
+        region_used = mklong(0, entry[E_USED + 2], entry[E_USED + 1], entry[E_USED])
+        region_id = mkword(entry[E_ID + 1], entry[E_ID])
     }
 
     ; the entries of an earlier program's scratch regions are of no use to this one
@@ -417,15 +461,5 @@ xmem {
         for i in 0 to count - 1
             sum += @(address + i)
         return sum
-    }
-
-    sub get3(uword address) -> long {
-        return mklong(0, @(address + 2), @(address + 1), @(address))
-    }
-
-    sub put3(uword address, long value) {
-        @(address) = lsb(lsw(value))
-        @(address + 1) = msb(lsw(value))
-        @(address + 2) = lsb(msw(value))
     }
 }
