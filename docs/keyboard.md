@@ -54,7 +54,8 @@ the KERNAL's own number for the key).
 | `keyboard.wait() -> ubyte, ubyte, ubyte` | the same, waiting for one |
 | `keyboard.waiting() -> bool`, `keyboard.flush()` | |
 
-Up to 15 events wait in the queue; more are lost.
+Up to 15 events wait in the queue; more are lost, and `keyboard.lost`
+counts them.
 
 ## The keyboard's state
 

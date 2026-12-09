@@ -26,6 +26,7 @@ keyboard {
     bool active = false
     bool ghosted = false
     ubyte position = 0
+    uword lost = 0
 
     sub on() {
     }

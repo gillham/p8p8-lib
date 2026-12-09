@@ -50,6 +50,8 @@ keyboard {
     bool ghosted                        ; the last scan was left out: it could not be told
                                         ; which keys were down
     ubyte position                      ; the matrix place of the event that get() gave last
+    uword lost                          ; events that found the queue full (the program was
+                                        ; not taking them fast enough)
 
     ubyte[kdev.ROWS] held               ; the keyboard as of the last scan that counted
     ubyte[kdev.ROWS] now
@@ -96,6 +98,7 @@ keyboard {
         q_out = 0
         repeat_code = NO_KEY
         ghosted = false
+        lost = 0
     }
 
     ; The next key: what it types, which key it is, and the modifiers that were held when
@@ -219,8 +222,10 @@ keyboard {
     ; an event into the queue (lost when the queue is full)
     sub put(ubyte code) {
         ubyte next = (q_in + 1) & (QUEUE - 1)
-        if next == q_out
+        if next == q_out {
+            lost++
             return
+        }
         q_code[q_in] = code
         q_mods[q_in] = held_mods
         q_in = next
