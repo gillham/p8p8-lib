@@ -13,9 +13,17 @@ kdev {
     %option ignore_unused
 
     const ubyte ROWS = 8
+    ubyte[ROWS] @shared now             ; what read() found
+
+    ; the modifier keys: the byte of the matrix, the bit in it, the bit in the modifiers
     const ubyte MODS = 4
-    ubyte[MODS] mod_code = [LEFT_SHIFT, RIGHT_SHIFT, COMMODORE, CONTROL]
-    ubyte[MODS] mod_bit = [1, 8, 2, 4]
+    ubyte[MODS] @shared mod_row = [LEFT_SHIFT >> 3, RIGHT_SHIFT >> 3, COMMODORE >> 3, CONTROL >> 3]
+    ubyte[MODS] @shared mod_mask = [1 << (LEFT_SHIFT & 7), 1 << (RIGHT_SHIFT & 7), 1 << (COMMODORE & 7), 1 << (CONTROL & 7)]
+    ubyte[MODS] @shared mod_bit = [1, 8, 2, 4]
+
+    ; the keys that repeat with keyboard.REPEAT_SOME: the KERNAL's own few
+    const ubyte REPEATS = 4
+    ubyte[REPEATS] @shared repeats = [SPACE, DEL, CURSOR_RIGHT, CURSOR_DOWN]
 
     ; the places of some keys, for keyboard.down()
     const ubyte DEL = 0
@@ -40,97 +48,81 @@ kdev {
     const uword TABLE_COMMODORE = $ec03
     const uword TABLE_CONTROL = $ec78
 
-    ; The keyboard into ROWS bytes, a bit set for each key that is down.  False when the
-    ; joystick of port 1 is in the way.  (A line is read until two reads agree.)
-    asmsub read(uword matrix @AY) clobbers(X) -> bool @A {
+    ; The keyboard into `now`, a bit set for each key that is down.  False when
+    ; the joystick of port 1 is in the way.
+    asmsub read() clobbers(X,Y) -> bool @A {
         %asm {{
-            sta  P8ZP_SCRATCH_W1
-            sty  P8ZP_SCRATCH_W1+1
-            lda  #0                     ; all lines at once: is any key down at all?
-            sta  $dc00
--           lda  $dc01
-            cmp  $dc01
-            bne  -
-            cmp  #$ff
-            bne  _some
-            ldy  #7
-            lda  #0
--           sta  (P8ZP_SCRATCH_W1),y
-            dey
-            bpl  -
-            bmi  _good
-_some       jsr  _joystick
-            bne  _bad
-            lda  #$fe
-            sta  P8ZP_SCRATCH_B1
-            ldy  #0
-_line       lda  P8ZP_SCRATCH_B1
-            sta  $dc00
--           lda  $dc01
-            cmp  $dc01
-            bne  -
-            eor  #$ff
-            sta  (P8ZP_SCRATCH_W1),y
-            sec
-            rol  P8ZP_SCRATCH_B1
-            iny
-            cpy  #8
-            bne  _line
-            jsr  _joystick              ; and it was not moved meanwhile
-            bne  _bad
-_good       lda  #$7f                   ; the line the KERNAL leaves chosen (STOP's)
-            sta  $dc00
-            lda  #1
-            rts
-_bad        lda  #$7f
-            sta  $dc00
-            lda  #0
-            rts
-            ; no line chosen: what is low now is not a key (Z clear: something is)
-_joystick   lda  #$ff
-            sta  $dc00
--           lda  $dc01
-            cmp  $dc01
-            bne  -
-            cmp  #$ff
+keys_out = $dc00
+keys_in = $dc01
+keys_idle = $7f
+        }}
+        %asminclude "library:keyboard_cbm_matrix.asm"
+    }
+
+    ; which key: what it is without any modifier
+    asmsub key_of(ubyte place @Y) -> ubyte @A {
+        %asm {{
+            lda  p8c_TABLE_PLAIN,y
             rts
         }}
     }
 
-    ; which key: what it is without any modifier
-    sub key_of(ubyte code) -> ubyte {
-        return @(TABLE_PLAIN + code)
-    }
-
     ; what it types with these modifiers, as the KERNAL has it; 0: nothing
-    sub typed_of(ubyte code, ubyte mods) -> ubyte {
-        uword table = TABLE_PLAIN
-        if mods & 4 != 0
-            table = TABLE_CONTROL
-        else if mods & 2 != 0
-            table = TABLE_COMMODORE
-        else if mods & 9 != 0
-            table = TABLE_SHIFT
-        ubyte typed = @(table + code)
-        if typed == $ff
-            return 0
-        return typed
+    asmsub typed_of(ubyte place @Y, ubyte mods @A) clobbers(X) -> ubyte @A {
+        %asm {{
+            tax
+            and  #4
+            beq  +
+            lda  p8c_TABLE_CONTROL,y
+            jmp  _typed
++           txa
+            and  #2
+            beq  +
+            lda  p8c_TABLE_COMMODORE,y
+            jmp  _typed
++           txa
+            and  #9
+            beq  +
+            lda  p8c_TABLE_SHIFT,y
+            jmp  _typed
++           lda  p8c_TABLE_PLAIN,y
+_typed      cmp  #$ff
+            bne  +
+            lda  #0
++           rts
+        }}
     }
 
     ; The interrupt, sixty times a second: the scan, then the KERNAL's clock and its look
     ; at the STOP key, and no more of the KERNAL's routine (which would read the keyboard
-    ; again, into its own buffer).
-    sub hook() {
-        sys.set_irq(&interrupt)
+    ; again, into its own buffer).  The scan uses nothing of the program's, so nothing is
+    ; put aside for it.
+    asmsub hook() clobbers(A) {
+        %asm {{
+            php
+            sei
+            lda  #<_interrupt
+            sta  cbm.CINV
+            lda  #>_interrupt
+            sta  cbm.CINV+1
+            plp
+            rts
+_interrupt  jsr  p8b_kcore.p8s_step
+            jsr  cbm.UDTIM
+            jmp  $ea7e                   ; (the KERNAL: the CIA answered, the registers back)
+        }}
     }
 
-    sub unhook() {
-        sys.restore_irq()
-    }
-
-    sub interrupt() -> bool {
-        keyboard.step()
-        cbm.UDTIM()
-        return false
+    asmsub unhook() clobbers(A) {
+        %asm {{
+            php
+            sei
+            lda  #<cbm.IRQDFRT
+            sta  cbm.CINV
+            lda  #>cbm.IRQDFRT
+            sta  cbm.CINV+1
+            plp
+            rts
+        }}
     }
 }

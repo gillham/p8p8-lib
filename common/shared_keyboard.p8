@@ -20,6 +20,7 @@
 ; hardware.  (docs/KEYBOARD-DESIGN.md of the compiler has the design.)
 
 %import keyboard_device
+%import keyboard_core
 
 keyboard {
     %option ignore_unused
@@ -39,9 +40,6 @@ keyboard {
     const ubyte REPEAT_SOME = 1         ; space, DEL and the cursor keys, as the KERNAL does
     const ubyte REPEAT_ALL = 2
 
-    const ubyte QUEUE = 16              ; (a power of two)
-    const ubyte NO_KEY = 255
-
     ubyte repeat_keys = REPEAT_SOME
     ubyte repeat_delay = 24             ; scans before a held key repeats (a scan: 1/60 s)
     ubyte repeat_rate = 3               ; and between its repeats
@@ -52,21 +50,6 @@ keyboard {
     ubyte position                      ; the matrix place of the event that get() gave last
     uword lost                          ; events that found the queue full (the program was
                                         ; not taking them fast enough)
-
-    ubyte[kdev.ROWS] held               ; the keyboard as of the last scan that counted
-    ubyte[kdev.ROWS] now
-    ubyte[kdev.ROWS] mod_mask           ; the modifier keys' bits in each row
-    ubyte held_mods
-
-    ubyte[QUEUE] q_code
-    ubyte[QUEUE] q_mods
-    ubyte q_in
-    ubyte q_out
-
-    ubyte repeat_code = NO_KEY          ; the key pressed last, while it is held
-    ubyte repeat_count
-
-    ubyte[] bits = [1, 2, 4, 8, 16, 32, 64, 128]
 
     ; The scanner reads the keyboard from now on, from the machine's interrupt, and the
     ; KERNAL does not (its buffer gets no keys: read them here).
@@ -86,35 +69,23 @@ keyboard {
     ; For a program with an interrupt routine of its own: start() once, and then step()
     ; from that routine at every interrupt, in place of on().
     sub start() {
-        ubyte i
-        for i in 0 to kdev.ROWS - 1 {
-            held[i] = 0
-            mod_mask[i] = 0
-        }
-        for i in 0 to kdev.MODS - 1
-            mod_mask[kdev.mod_code[i] >> 3] |= bits[kdev.mod_code[i] & 7]
-        held_mods = 0
-        q_in = 0
-        q_out = 0
-        repeat_code = NO_KEY
-        ghosted = false
-        lost = 0
+        kcore.start()
     }
 
     ; The next key: what it types, which key it is, and the modifiers that were held when
     ; it went down.  0, 0, 0 when no key is waiting.
     sub get() -> ubyte, ubyte, ubyte {
-        if q_in == q_out
+        if kcore.q_in == kcore.q_out
             return 0, 0, 0
-        position = q_code[q_out]
-        ubyte with = q_mods[q_out]
-        q_out = (q_out + 1) & (QUEUE - 1)
+        position = kcore.q_code[kcore.q_out]
+        ubyte with = kcore.q_mods[kcore.q_out]
+        kcore.q_out = (kcore.q_out + 1) & (kcore.QUEUE - 1)
         return kdev.typed_of(position, with), kdev.key_of(position), with
     }
 
     ; The same, waiting until there is one.
     sub wait() -> ubyte, ubyte, ubyte {
-        while q_in == q_out {
+        while kcore.q_in == kcore.q_out {
         }
         ubyte typed
         ubyte key
@@ -124,110 +95,31 @@ keyboard {
     }
 
     sub waiting() -> bool {
-        return q_in != q_out
+        return kcore.q_in != kcore.q_out
     }
 
     sub flush() {
-        q_out = q_in
+        kcore.q_out = kcore.q_in
     }
 
     ; the modifiers that are held now
     sub mods() -> ubyte {
-        return held_mods
+        return kcore.held_mods
     }
 
     ; Is the key at this place of the matrix (row * 8 + bit) down?  For games: several
     ; keys at once.  kdev has the places of this machine's keys.
     sub down(ubyte code) -> bool {
-        return held[code >> 3] & bits[code & 7] != 0
+        return kcore.down(code)
     }
 
     ; the whole keyboard: kdev.ROWS bytes, a bit set for each key that is down
     sub matrix() -> ^^ubyte {
-        return &held
+        return &kcore.held
     }
 
     ; One scan.  The machine's interrupt calls this while the scanner is on.
     sub step() {
-        if not kdev.read(&now)
-            return                              ; (a joystick on the same lines)
-        ubyte r
-        bool same = true
-        for r in 0 to kdev.ROWS - 1 {
-            if now[r] != held[r]
-                same = false
-        }
-        if same {
-            again()
-            return
-        }
-        ; three keys at the corners of a rectangle make the fourth look pressed: two rows
-        ; with two keys in the same places cannot be told apart from that
-        ubyte r2
-        for r in 0 to kdev.ROWS - 2 {
-            if now[r] != 0 {
-                for r2 in r + 1 to kdev.ROWS - 1 {
-                    ubyte both = now[r] & now[r2]
-                    if both & (both - 1) != 0 {
-                        ghosted = true
-                        return
-                    }
-                }
-            }
-        }
-        ghosted = false
-        ; who is held
-        ubyte with = 0
-        for r in 0 to kdev.MODS - 1 {
-            if now[kdev.mod_code[r] >> 3] & bits[kdev.mod_code[r] & 7] != 0
-                with |= kdev.mod_bit[r]
-        }
-        held_mods = with
-        ; every key that is down and was not
-        for r in 0 to kdev.ROWS - 1 {
-            ubyte fresh = now[r] & ~held[r] & ~mod_mask[r]
-            held[r] = now[r]
-            if fresh != 0 {
-                ubyte b
-                for b in 0 to 7 {
-                    if fresh & bits[b] != 0 {
-                        repeat_code = r * 8 + b
-                        repeat_count = repeat_delay
-                        put(repeat_code)
-                    }
-                }
-            }
-        }
-        if repeat_code != NO_KEY and not down(repeat_code)
-            repeat_code = NO_KEY                ; (the key pressed last was let go)
-    }
-
-    ; ---- inside ----
-
-    sub again() {
-        if repeat_code == NO_KEY or repeat_keys == REPEAT_NONE
-            return
-        repeat_count--
-        if repeat_count != 0
-            return
-        repeat_count = repeat_rate
-        if repeat_keys == REPEAT_SOME {
-            ubyte key = kdev.key_of(repeat_code)
-            if key != $20 and key != $14 and key != $11 and key != $1d
-                return
-        }
-        put(repeat_code)
-    }
-
-    ; an event into the queue (lost when the queue is full)
-    sub put(ubyte code) {
-        ubyte next = (q_in + 1) & (QUEUE - 1)
-        if next == q_out {
-            lost++
-            return
-        }
-        q_code[q_in] = code
-        q_mods[q_in] = held_mods
-        q_in = next
+        kcore.step()
     }
 }

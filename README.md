@@ -61,7 +61,7 @@ library, and what to look for when something goes wrong.
 - [docs/nes_sdk.md](docs/nes_sdk.md): the NES (`nes` and `nesmmc1`)
 - [docs/snes_sdk.md](docs/snes_sdk.md): the SNES (`snes`)
 - [docs/genesis_sdk.md](docs/genesis_sdk.md): the Sega Genesis / Mega Drive (`genesis`)
-- [docs/keyboard.md](docs/keyboard.md): the keyboard scanner: keys as events with the modifiers of the moment, which key apart from what it types, the keyboard's state (`keyboard`; the C64 for now)
+- [docs/keyboard.md](docs/keyboard.md): the keyboard scanner: keys as events with the modifiers of the moment, which key apart from what it types, the keyboard's state (`keyboard`; the C64 and the VIC-20 for now)
 - [docs/reu.md](docs/reu.md): the RAM Expansion Unit of the C64 and the C128 (`reu`)
 - [docs/xmem.md](docs/xmem.md): extended memory (the REU, the C128's second bank, the X16's banked RAM, the MEGA65's attic RAM) by name, for a program and its libraries together (`xmem`), with a stream, a stack of rectangles and a cache of pages on top
 - [docs/mega65_sdk.md](docs/mega65_sdk.md): the MEGA65 (`mega65`): what the target has, the machine by its registers, and what is to be added
