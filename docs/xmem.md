@@ -49,8 +49,8 @@ starts at a multiple of 256 bytes and its size is rounded up to one.
 | | |
 |---|---|
 | `xmem.init() -> bool` | finds the REU and the catalog; false without an REU.  Call it once, first.  Nothing of what is kept is touched |
-| `xmem.reserve(name, size) -> long` | a scratch region; 0 when there is no room.  The same name again in the same run gives the same region |
-| `xmem.keep(name, size) -> long` | the kept region of that name, or a new one; 0 when it cannot be made.  `xmem.found` says which it was; `xmem.region_size`, `xmem.region_used` and `xmem.region_id` describe the one that was found (it may be of another size than asked for) |
+| `xmem.reserve(name, size) -> long` | a scratch region; 0 when there is no room, or when `size` is 0.  The same name again in the same run gives the same region |
+| `xmem.keep(name, size) -> long` | the kept region of that name, or a new one; 0 when it cannot be made (no room, or a `size` of 0).  `xmem.found` says which it was; `xmem.region_size`, `xmem.region_used` and `xmem.region_id` describe the one that was found (it may be of another size than asked for) |
 | `xmem.find(name) -> long` | the address of a region, 0 when there is none; sets the three `region_` values |
 | `xmem.set_used(name, used, id)` | writes into the catalog how many bytes of the region are in use and a number for what they are (a format, a version), for whoever finds it later |
 | `xmem.release(name)` | gives a region back |

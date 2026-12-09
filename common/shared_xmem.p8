@@ -159,6 +159,10 @@ xmem {
     sub claim(str name, long size, ubyte kind) -> long {
         found = false
         uword pages = pages_of(size)
+        if pages == 0 {
+            failed = true               ; (nothing, or less: not a region, and its address
+            return 0                    ; would be one that is nobody's)
+        }
         if ready {
             ensure()
             ubyte at = lookup(name)
