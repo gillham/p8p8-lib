@@ -373,7 +373,9 @@ xmem {
     }
 
     sub entry_address(ubyte slot) -> long {
-        return catalog_at(base_page, ENTRIES_AT + slot as uword * ENTRY_SIZE)
+        ; (the cast in parentheses: without them it is of the sum, and the entries were
+        ; $800 from the area's start and on into the first overlay)
+        return catalog_at(base_page, ENTRIES_AT + (slot as uword) * ENTRY_SIZE)
     }
 
     ; the entry of a slot into `entry`; false when the slot is free or its bytes are not
