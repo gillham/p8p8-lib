@@ -121,8 +121,14 @@ is tried on a keyboard whose keys the test holds, on the host and on a C64
 in VICE, which print the same: modifiers at the moment of the press, three
 keys, a rectangle, a joystick, repeat, a full queue.  The C64's own
 keyboard is turned on and off there with no key pressed, and its tables
-asked.  **What a pressed key gives on the real matrix has not been tried**:
-an emulator cannot be told to hold keys of the matrix.
-`tests/keyboard/show.p8` shows the matrix, the modifiers and every event,
-for trying by hand (in VICE with `-keymap 1`, which has the two shift keys
-apart, or on a C64).
+asked.  An emulator cannot be told to hold keys of the matrix, so what a
+pressed key gives was tried by hand, on a C64 Ultimate (2026-12-08), with
+the two programs for that: `tests/keyboard/show.p8` (the matrix, the
+modifiers and every event) and `tests/keyboard/typing.p8` (a typewriter,
+with a count of lost events at the end).  Plain keys, each modifier and
+the two shifts apart, a modifier let go before the key is read, several
+keys, a rectangle of four, repeat, a joystick moved in port 1 (no key
+came of it), turning off and on again, and sentences typed at speed with
+nothing missed and nothing lost.  Not tried: the keyboard of a C64 that is
+not an Ultimate.  (In VICE the positional keymap, `-keymap 1`, has the two
+shift keys apart.)
