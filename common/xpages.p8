@@ -44,8 +44,8 @@ xpages {
     const ubyte MAX_SLOTS = 4
     const uword NO_PAGE = $ffff
 
-    uword mine = 0                  ; the state that `work` is of
-    ubyte[STATE] work
+    uword @shared mine = 0                  ; the state that `work` is of
+    ubyte[STATE] @shared work
 
     ; Pages in a region that the caller has, from `base` on.  `slots` is slot_count *
     ; page_size bytes of main memory in one piece (slot() puts a slot elsewhere); none
@@ -120,47 +120,7 @@ xpages {
             return 0
         if xmem.MAPPED
             return xdev.map(place_of(page))
-        ubyte count = work[S_NSLOTS]
-        if count == 0
-            return 0
-        ; a use more (when the count comes round, all slots are as old as each other)
-        ubyte s
-        ubyte at
-        work[S_CLOCK]++
-        if work[S_CLOCK] == 0 {
-            at = S_SLOT
-            for s in 0 to MAX_SLOTS - 1 {
-                work[at + SL_USED] = 0
-                at += SLOT_BYTES
-            }
-            work[S_CLOCK] = 1
-        }
-        ; in a slot already?  if not, which was used longest ago (a free one before any)
-        ubyte oldest = S_SLOT
-        ubyte oldest_age = 255
-        at = S_SLOT
-        for s in 0 to count - 1 {
-            if work[at + SL_PAGE] == lsb(page) and work[at + SL_PAGE + 1] == msb(page) {
-                oldest = at
-                goto found
-            }
-            ubyte age = work[at + SL_USED]
-            if work[at + SL_PAGE + 1] == $ff
-                age = 0
-            if age < oldest_age {
-                oldest = at
-                oldest_age = age
-            }
-            at += SLOT_BYTES
-        }
-        write_back(oldest)
-        work[oldest + SL_PAGE] = lsb(page)
-        work[oldest + SL_PAGE + 1] = msb(page)
-        xdev.fetch(mkword(work[oldest + SL_AT + 1], work[oldest + SL_AT]), place_of(page), mkword(work[S_SIZE], 0))
-found:
-        work[oldest + SL_USED] = work[S_CLOCK]
-        work[S_CURRENT] = oldest
-        return mkword(work[oldest + SL_AT + 1], work[oldest + SL_AT])
+        return slot_map(page)
     }
 
     ; The page mapped last was written to.
@@ -174,11 +134,10 @@ found:
     ; the program ends, or when what is kept has to be found after a reset).
     sub sync(uword state) {
         use(state)
-        ubyte at = S_SLOT
-        repeat MAX_SLOTS {
-            write_back(at)
-            at += SLOT_BYTES
-        }
+        write_back(S_SLOT)
+        write_back(S_SLOT + SLOT_BYTES)
+        write_back(S_SLOT + 2 * SLOT_BYTES)
+        write_back(S_SLOT + 3 * SLOT_BYTES)
     }
 
     ; What is in the slots is forgotten, written back or not (after the pages were
@@ -204,16 +163,112 @@ found:
         return place_of(page)
     }
 
-    ; ---- inside: on `work` ----
+    ; ---- inside: on `work`; in assembly (6502), for its size and because map() is what
+    ; a program calls all the time ----
+
+    ubyte @shared w_oldest
+    ubyte @shared w_age
+    ubyte @shared w_left
+    ubyte @shared w_times
+    uword @shared w_page
 
     ; `work` becomes this state's: the one it was goes back to where it belongs
-    sub use(uword state) {
-        if state == mine
-            return
-        if mine != 0
-            sys.memcopy(&work, mine, STATE)
-        sys.memcopy(state, &work, STATE)
-        mine = state
+    asmsub use(uword state @AY) clobbers(A, X, Y) {
+        %asm {{
+            cmp  p8v_mine
+            bne  +
+            cpy  p8v_mine+1
+            beq  _out
++           sta  P8ZP_SCRATCH_W2
+            sty  P8ZP_SCRATCH_W2+1
+            lda  p8v_mine
+            sta  P8ZP_SCRATCH_W1
+            lda  p8v_mine+1
+            sta  P8ZP_SCRATCH_W1+1
+            ora  p8v_mine
+            beq  +
+            ldy  #p8c_STATE-1
+-           lda  p8v_work,y
+            sta  (P8ZP_SCRATCH_W1),y
+            dey
+            bpl  -
++           ldy  #p8c_STATE-1
+-           lda  (P8ZP_SCRATCH_W2),y
+            sta  p8v_work,y
+            dey
+            bpl  -
+            lda  P8ZP_SCRATCH_W2
+            sta  p8v_mine
+            lda  P8ZP_SCRATCH_W2+1
+            sta  p8v_mine+1
+_out        rts
+        }}
+    }
+
+    ; The page's bytes in a slot: the slot it is in, or the one used longest ago (a free
+    ; one before any), which is written back first if it was changed.  0 without slots.
+    asmsub slot_map(uword page @AY) clobbers(X) -> uword @AY {
+        %asm {{
+            sta  p8v_w_page
+            sty  p8v_w_page+1
+            lda  p8v_work+p8c_S_NSLOTS
+            bne  +
+            tay
+            rts
++           sta  p8v_w_left
+            ; a use more (when the count comes round, all slots are as old as each other)
+            inc  p8v_work+p8c_S_CLOCK
+            bne  +
+            lda  #0
+            sta  p8v_work+p8c_S_SLOT+p8c_SL_USED
+            sta  p8v_work+p8c_S_SLOT+p8c_SLOT_BYTES+p8c_SL_USED
+            sta  p8v_work+p8c_S_SLOT+2*p8c_SLOT_BYTES+p8c_SL_USED
+            sta  p8v_work+p8c_S_SLOT+3*p8c_SLOT_BYTES+p8c_SL_USED
+            inc  p8v_work+p8c_S_CLOCK
++           ldx  #p8c_S_SLOT
+            stx  p8v_w_oldest
+            lda  #255
+            sta  p8v_w_age
+_slot       lda  p8v_work+p8c_SL_PAGE,x
+            cmp  p8v_w_page
+            bne  +
+            lda  p8v_work+p8c_SL_PAGE+1,x
+            cmp  p8v_w_page+1
+            beq  _found
++           lda  p8v_work+p8c_SL_PAGE+1,x
+            cmp  #$ff
+            bne  +
+            lda  #0
+            beq  _age
++           lda  p8v_work+p8c_SL_USED,x
+_age        cmp  p8v_w_age
+            bcs  +
+            sta  p8v_w_age
+            stx  p8v_w_oldest
++           txa
+            clc
+            adc  #p8c_SLOT_BYTES
+            tax
+            dec  p8v_w_left
+            bne  _slot
+            ; not in a slot: the oldest gives its place
+            ldx  p8v_w_oldest
+            jsr  p8s_write_back
+            ldx  p8v_w_oldest
+            lda  p8v_w_page
+            sta  p8v_work+p8c_SL_PAGE,x
+            lda  p8v_w_page+1
+            sta  p8v_work+p8c_SL_PAGE+1,x
+            jsr  p8s_write_back._slot_io
+            jsr  p8b_xdev.p8s_io_fetch
+            ldx  p8v_w_oldest
+_found      lda  p8v_work+p8c_S_CLOCK
+            sta  p8v_work+p8c_SL_USED,x
+            stx  p8v_work+p8c_S_CURRENT
+            lda  p8v_work+p8c_SL_AT,x
+            ldy  p8v_work+p8c_SL_AT+1,x
+            rts
+        }}
     }
 
     sub place_of(uword page) -> long {
@@ -221,24 +276,77 @@ found:
         return mklong(0, msb(where), lsb(where), 0)
     }
 
-    sub forget() {
-        work[S_CLOCK] = 0
-        work[S_CURRENT] = 255
-        ubyte at = S_SLOT
-        repeat MAX_SLOTS {
-            work[at + SL_PAGE] = $ff
-            work[at + SL_PAGE + 1] = $ff
-            work[at + SL_CHANGED] = 0
-            work[at + SL_USED] = 0
-            at += SLOT_BYTES
-        }
+    asmsub forget() clobbers(A, X) {
+        %asm {{
+            ldx  #p8c_S_SLOT+3*p8c_SLOT_BYTES
+-           lda  #$ff
+            sta  p8v_work+p8c_SL_PAGE,x
+            sta  p8v_work+p8c_SL_PAGE+1,x
+            lda  #0
+            sta  p8v_work+p8c_SL_CHANGED,x
+            sta  p8v_work+p8c_SL_USED,x
+            txa
+            sec
+            sbc  #p8c_SLOT_BYTES
+            tax
+            cpx  #p8c_S_SLOT-p8c_SLOT_BYTES
+            bne  -
+            lda  #0
+            sta  p8v_work+p8c_S_CLOCK
+            lda  #255
+            sta  p8v_work+p8c_S_CURRENT
+            rts
+        }}
     }
 
     ; the slot whose bytes are at `at` in work, into extended memory if it was changed
-    sub write_back(ubyte at) {
-        if work[at + SL_CHANGED] == 0
-            return
-        xdev.stash(mkword(work[at + SL_AT + 1], work[at + SL_AT]), place_of(mkword(work[at + SL_PAGE + 1], work[at + SL_PAGE])), mkword(work[S_SIZE], 0))
-        work[at + SL_CHANGED] = 0
+    asmsub write_back(ubyte at @X) clobbers(A, X, Y) {
+        %asm {{
+            lda  p8v_work+p8c_SL_CHANGED,x
+            beq  +
+            lda  #0
+            sta  p8v_work+p8c_SL_CHANGED,x
+            jsr  _slot_io
+            jmp  p8b_xdev.p8s_io_stash
++           rts
+            ; the slot at X and its page, for the device: where the page is in extended
+            ; memory (the base and page * size, in pieces of 256 bytes), the slot's
+            ; address, a page's size
+_slot_io    lda  p8v_work+p8c_SL_AT,x
+            sta  p8b_xdev.p8v_io_main
+            lda  p8v_work+p8c_SL_AT+1,x
+            sta  p8b_xdev.p8v_io_main+1
+            lda  p8v_work+p8c_S_SIZE
+            sta  p8b_xdev.p8v_io_count+1
+            sta  p8v_w_times
+            lda  #0
+            sta  p8b_xdev.p8v_io_count
+            sta  p8b_xdev.p8v_io_at
+            sta  p8b_xdev.p8v_io_at+3
+            sta  p8b_xdev.p8v_io_at+1
+            sta  p8b_xdev.p8v_io_at+2
+            ldy  #8
+-           asl  p8b_xdev.p8v_io_at+1
+            rol  p8b_xdev.p8v_io_at+2
+            asl  p8v_w_times
+            bcc  +
+            clc
+            lda  p8b_xdev.p8v_io_at+1
+            adc  p8v_work+p8c_SL_PAGE,x
+            sta  p8b_xdev.p8v_io_at+1
+            lda  p8b_xdev.p8v_io_at+2
+            adc  p8v_work+p8c_SL_PAGE+1,x
+            sta  p8b_xdev.p8v_io_at+2
++           dey
+            bne  -
+            clc
+            lda  p8b_xdev.p8v_io_at+1
+            adc  p8v_work+p8c_S_BASE
+            sta  p8b_xdev.p8v_io_at+1
+            lda  p8b_xdev.p8v_io_at+2
+            adc  p8v_work+p8c_S_BASE+1
+            sta  p8b_xdev.p8v_io_at+2
+            rts
+        }}
     }
 }

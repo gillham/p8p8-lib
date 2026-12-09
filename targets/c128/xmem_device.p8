@@ -85,6 +85,19 @@ xdev {
             bank1(BANK1_START + lsw(at), address, count, false)
     }
 
+    ; for xmem's catalog, which is in assembly: a copy with its three values in variables
+    uword @shared io_main
+    long @shared io_at
+    uword @shared io_count
+
+    sub io_fetch() {
+        fetch(io_main, io_at, io_count)
+    }
+
+    sub io_stash() {
+        stash(io_main, io_at, io_count)
+    }
+
     sub stash_rect(uword address, ubyte width, ubyte height, uword stride, long at) {
         if use_reu {
             reu.stash_rect(address, width, height, stride, at)

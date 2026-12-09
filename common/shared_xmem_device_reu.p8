@@ -74,6 +74,41 @@ xdev {
         reu.transfer()
     }
 
+    ; for xmem's catalog, which is in assembly: a copy with its three values in variables
+    uword @shared io_main
+    long @shared io_at
+    uword @shared io_count
+
+    asmsub io_fetch() clobbers(A, X, Y) {
+        %asm {{
+            lda  #p8b_reu.p8c_FETCH
+            jmp  p8s_io_stash._go
+        }}
+    }
+
+    asmsub io_stash() clobbers(A, X, Y) {
+        %asm {{
+            lda  #p8b_reu.p8c_STASH
+_go         sta  p8b_reu.p8v_t_command
+            lda  p8v_io_main
+            sta  p8b_reu.p8v_t_main
+            lda  p8v_io_main+1
+            sta  p8b_reu.p8v_t_main+1
+            ldx  #3
+-           lda  p8v_io_at,x
+            sta  p8b_reu.p8v_t_reu,x
+            dex
+            bpl  -
+            lda  p8v_io_count
+            sta  p8b_reu.p8v_t_count
+            lda  p8v_io_count+1
+            sta  p8b_reu.p8v_t_count+1
+            lda  #0
+            sta  p8b_reu.p8v_t_control
+            jmp  p8b_reu.p8s_transfer
+        }}
+    }
+
     sub stash_rect(uword address, ubyte width, ubyte height, uword stride, long at) {
         reu.stash_rect(address, width, height, stride, at)
     }

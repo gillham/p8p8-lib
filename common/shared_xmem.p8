@@ -83,8 +83,8 @@ xmem {
     long region_used
     uword region_id
 
-    ubyte[16] header
-    ubyte[32] entry
+    ubyte[16] @shared header
+    ubyte[32] @shared entry
     ubyte free_slot
 
     ; Finds the memory and the catalog.  False when there is none.  Nothing is written
@@ -268,11 +268,17 @@ xmem {
 
     ; The copies between main memory and an address of the extended memory.
     sub stash(uword address, long at, uword count) {
-        xdev.stash(address, at, count)
+        xdev.io_main = address
+        xdev.io_at = at
+        xdev.io_count = count
+        xdev.io_stash()
     }
 
     sub fetch(uword address, long at, uword count) {
-        xdev.fetch(address, at, count)
+        xdev.io_main = address
+        xdev.io_at = at
+        xdev.io_count = count
+        xdev.io_fetch()
     }
 
     ; rectangles: height rows of width bytes, stride apart in main memory
@@ -321,122 +327,280 @@ xmem {
             wanted_pages = $ffff
     }
 
-    ; where something of the catalog is: `offset` bytes from the area's start
-    sub catalog_at(uword page, uword offset) -> long {
-        page += msb(offset)
-        return mklong(0, msb(page), lsb(page), lsb(offset))
-    }
+    ; ---- the catalog: in assembly (6502), for its size ----
+    ;
+    ; The header and one entry at a time are in `header` and `entry`; the device copies
+    ; them (xdev.io_fetch, xdev.io_stash: main address, place and count in xdev.io_main,
+    ; io_at, io_count).  A checksum is $a55a plus the bytes before it.
+
+    ubyte @shared c_slot
+    ubyte @shared c_count
+    ubyte @shared c_low
+    uword @shared c_name
 
     ; is there a catalog's start at this page?  (the header is read)
-    sub signed(uword page) -> bool {
-        xdev.fetch(&header, catalog_at(page, HEADER_AT), 16)
-        return header[0] == $50 and header[1] == $38 and header[2] == $58 and header[3] == $4d and header[4] == 1
+    asmsub signed(uword page @AY) clobbers(X, Y) -> bool @A {
+        %asm {{
+            jsr  p8s_write_header._header_at
+            jsr  p8b_xdev.p8s_io_fetch
+            ldx  #4
+-           lda  p8v_header,x
+            cmp  p8s_write_header._magic,x
+            bne  +
+            dex
+            bpl  -
+            lda  #1
+            rts
++           lda  #0
+            rts
+        }}
     }
 
-    sub read_header() -> bool {
-        if not signed(base_page)
-            return false
-        if header[5] != base_bank
-            return false
-        return mkword(header[H_CHECK + 1], header[H_CHECK]) == checksum(&header, H_CHECK)
+    asmsub read_header() clobbers(X, Y) -> bool @A {
+        %asm {{
+            lda  p8v_base_page
+            ldy  p8v_base_page+1
+            jsr  p8s_signed
+            beq  _no
+            lda  p8v_header+5
+            cmp  p8v_base_bank
+            bne  _no
+            jsr  p8s_write_header._use_header
+            ldy  #p8c_H_CHECK
+            jsr  p8s_store_entry._check
+            bne  _no
+            lda  #1
+            rts
+_no         lda  #0
+            rts
+        }}
     }
 
-    sub write_header() {
-        header[0] = $50         ; "P8XM" in ASCII
-        header[1] = $38
-        header[2] = $58
-        header[3] = $4d
-        header[4] = 1           ; the version
-        header[5] = base_bank
-        ubyte i
-        for i in 6 to 13
-            header[i] = 0
-        header[H_FLOOR + 1] = lsb(floor_page)
-        header[H_FLOOR + 2] = msb(floor_page)
-        uword sum = checksum(&header, H_CHECK)
-        header[H_CHECK] = lsb(sum)
-        header[H_CHECK + 1] = msb(sum)
-        xdev.stash(&header, catalog_at(base_page, HEADER_AT), 16)
+    asmsub write_header() clobbers(A, X, Y) {
+        %asm {{
+            ldx  #13
+            lda  #0
+-           sta  p8v_header,x
+            dex
+            cpx  #4
+            bne  -
+-           lda  _magic,x
+            sta  p8v_header,x
+            dex
+            bpl  -
+            lda  p8v_base_bank
+            sta  p8v_header+5
+            lda  p8v_floor_page
+            sta  p8v_header+p8c_H_FLOOR+1
+            lda  p8v_floor_page+1
+            sta  p8v_header+p8c_H_FLOOR+2
+            jsr  _use_header
+            ldy  #p8c_H_CHECK
+            jsr  p8s_store_entry._sign
+            lda  p8v_base_page
+            ldy  p8v_base_page+1
+            jsr  _header_at
+            jmp  p8b_xdev.p8s_io_stash
+_magic      .byte  $50, $38, $58, $4d, 1        ; "P8XM" in ASCII, and the version
+            ; the header of the area that starts at page AY: where it is, for the device
+_header_at  sta  p8b_xdev.p8v_io_at+1
+            sty  p8b_xdev.p8v_io_at+2
+            lda  #p8c_HEADER_AT
+            sta  p8b_xdev.p8v_io_at
+            lda  #0
+            sta  p8b_xdev.p8v_io_at+3
+            ; `header` is what is copied, and summed
+_use_header lda  #<p8v_header
+            ldy  #>p8v_header
+            ldx  #16
+_use        sta  P8ZP_SCRATCH_W1
+            sty  P8ZP_SCRATCH_W1+1
+            sta  p8b_xdev.p8v_io_main
+            sty  p8b_xdev.p8v_io_main+1
+            stx  p8b_xdev.p8v_io_count
+            ldx  #0
+            stx  p8b_xdev.p8v_io_count+1
+            rts
+        }}
     }
 
     ; a catalog, if there is none yet: an empty one
-    sub ensure() {
-        if catalog
-            return
-        ubyte i
-        for i in 0 to ENTRY_SIZE - 1
-            entry[i] = 0
-        for i in 0 to SLOTS - 1
-            xdev.stash(&entry, entry_address(i), ENTRY_SIZE)
-        write_header()
-        catalog = true
-    }
-
-    sub entry_address(ubyte slot) -> long {
-        ; (the cast in parentheses: without them it is of the sum, and the entries were
-        ; $800 from the area's start and on into the first overlay)
-        return catalog_at(base_page, ENTRIES_AT + (slot as uword) * ENTRY_SIZE)
+    asmsub ensure() clobbers(A, X, Y) {
+        %asm {{
+            lda  p8v_catalog
+            bne  +
+            ldx  #p8c_ENTRY_SIZE-1
+-           sta  p8v_entry,x
+            dex
+            bpl  -
+            lda  #p8c_SLOTS-1
+            sta  p8v_c_slot
+-           lda  p8v_c_slot
+            jsr  p8s_store_entry._entry_at
+            jsr  p8b_xdev.p8s_io_stash
+            dec  p8v_c_slot
+            bpl  -
+            jsr  p8s_write_header
+            lda  #1
+            sta  p8v_catalog
++           rts
+        }}
     }
 
     ; the entry of a slot into `entry`; false when the slot is free or its bytes are not
     ; an entry's
-    sub load_entry(ubyte slot) -> bool {
-        xdev.fetch(&entry, entry_address(slot), ENTRY_SIZE)
-        if entry[E_KIND] == FREE
-            return false
-        return mkword(entry[E_CHECK + 1], entry[E_CHECK]) == checksum(&entry, E_CHECK)
+    asmsub load_entry(ubyte slot @A) clobbers(X, Y) -> bool @A {
+        %asm {{
+            jsr  p8s_store_entry._entry_at
+            jsr  p8b_xdev.p8s_io_fetch
+            lda  p8v_entry+p8c_E_KIND
+            beq  +
+            jsr  p8s_store_entry._use_entry
+            ldy  #p8c_E_CHECK
+            jsr  p8s_store_entry._check
+            bne  _no
+            lda  #1
++           rts
+_no         lda  #0
+            rts
+        }}
     }
 
-    sub store_entry(ubyte slot) {
-        uword sum = checksum(&entry, E_CHECK)
-        entry[E_CHECK] = lsb(sum)
-        entry[E_CHECK + 1] = msb(sum)
-        xdev.stash(&entry, entry_address(slot), ENTRY_SIZE)
+    asmsub store_entry(ubyte slot @A) clobbers(A, X, Y) {
+        %asm {{
+            pha
+            jsr  _use_entry
+            ldy  #p8c_E_CHECK
+            jsr  _sign
+            pla
+            jsr  _entry_at
+            jmp  p8b_xdev.p8s_io_stash
+            ; the entry of slot A: where it is (ENTRIES_AT + slot * 32 from the area's
+            ; start), for the device
+_entry_at   ldx  #0
+            stx  p8v_c_low
+            ldy  #5
+-           asl  a
+            rol  p8v_c_low
+            dey
+            bne  -
+            clc
+            adc  #p8c_ENTRIES_AT
+            sta  p8b_xdev.p8v_io_at
+            lda  p8v_c_low
+            adc  p8v_base_page
+            sta  p8b_xdev.p8v_io_at+1
+            lda  p8v_base_page+1
+            adc  #0
+            sta  p8b_xdev.p8v_io_at+2
+            sty  p8b_xdev.p8v_io_at+3
+            ; `entry` is what is copied, and summed
+_use_entry  lda  #<p8v_entry
+            ldy  #>p8v_entry
+            ldx  #p8c_ENTRY_SIZE
+            jmp  p8s_write_header._use
+            ; the checksum of the Y bytes at P8ZP_SCRATCH_W1: A low, X high; Y as it was
+_sum        sty  p8v_c_count
+            lda  #$5a
+            ldx  #$a5
+-           dey
+            clc
+            adc  (P8ZP_SCRATCH_W1),y
+            bcc  +
+            inx
++           cpy  #0
+            bne  -
+            ldy  p8v_c_count
+            rts
+            ; the same, written behind the bytes
+_sign       jsr  _sum
+            sta  (P8ZP_SCRATCH_W1),y
+            iny
+            txa
+            sta  (P8ZP_SCRATCH_W1),y
+            rts
+            ; the same, compared with what is behind the bytes: Z set when it is that
+_check      jsr  _sum
+            cmp  (P8ZP_SCRATCH_W1),y
+            bne  +
+            iny
+            txa
+            cmp  (P8ZP_SCRATCH_W1),y
++           rts
+        }}
     }
 
     ; The slot of the region of this name, with its entry in `entry`; 255 when there is
     ; none.  free_slot is then a slot that is free (255: the catalog is full).  Slot 0
     ; is the overlays'.
-    sub lookup(str name) -> ubyte {
-        free_slot = 255
-        ubyte slot
-        for slot in 1 to SLOTS - 1 {
-            if load_entry(slot) {
-                if same_name(name)
-                    return slot
-            }
-            else if free_slot == 255
-                free_slot = slot
-        }
-        return 255
-    }
-
-    sub same_name(str name) -> bool {
-        ubyte i
-        for i in 0 to NAME_SIZE - 1 {
-            if entry[i] != name[i]
-                return false
-            if name[i] == 0
-                return true
-        }
-        return true
+    asmsub lookup(str name @AY) clobbers(X, Y) -> ubyte @A {
+        %asm {{
+            sta  p8v_c_name
+            sty  p8v_c_name+1
+            lda  #255
+            sta  p8v_free_slot
+            lda  #1
+            sta  p8v_c_slot
+_slot       lda  p8v_c_slot
+            jsr  p8s_load_entry
+            beq  _free
+            lda  p8v_c_name
+            sta  P8ZP_SCRATCH_W1
+            lda  p8v_c_name+1
+            sta  P8ZP_SCRATCH_W1+1
+            ldy  #0
+-           lda  (P8ZP_SCRATCH_W1),y
+            cmp  p8v_entry,y
+            bne  _next
+            tax
+            beq  _found
+            iny
+            cpy  #p8c_NAME_SIZE
+            bne  -
+_found      lda  p8v_c_slot
+            rts
+_free       lda  p8v_free_slot
+            cmp  #255
+            bne  _next
+            lda  p8v_c_slot
+            sta  p8v_free_slot
+_next       inc  p8v_c_slot
+            lda  p8v_c_slot
+            cmp  #p8c_SLOTS
+            bne  _slot
+            lda  #255
+            rts
+        }}
     }
 
     ; (an address and a size are whole pages: their lowest and highest bytes are 0)
-    sub new_entry(str name, ubyte kind, uword where, uword pages) {
-        ubyte i
-        for i in 0 to ENTRY_SIZE - 1
-            entry[i] = 0
-        for i in 0 to NAME_SIZE - 1 {
-            if name[i] == 0
-                break
-            entry[i] = name[i]
-        }
-        entry[E_KIND] = kind
-        entry[E_ADDRESS + 1] = lsb(where)
-        entry[E_ADDRESS + 2] = msb(where)
-        entry[E_SIZE + 1] = lsb(pages)
-        entry[E_SIZE + 2] = msb(pages)
+    asmsub new_entry(str name @AY, ubyte kind @X, uword where @R0, uword pages @R1) clobbers(A, X, Y) {
+        %asm {{
+            sta  P8ZP_SCRATCH_W1
+            sty  P8ZP_SCRATCH_W1+1
+            lda  #0
+            ldy  #p8c_ENTRY_SIZE-1
+-           sta  p8v_entry,y
+            dey
+            bpl  -
+            iny
+-           lda  (P8ZP_SCRATCH_W1),y
+            beq  +
+            sta  p8v_entry,y
+            iny
+            cpy  #p8c_NAME_SIZE
+            bne  -
++           stx  p8v_entry+p8c_E_KIND
+            lda  cx16.r0
+            sta  p8v_entry+p8c_E_ADDRESS+1
+            lda  cx16.r0+1
+            sta  p8v_entry+p8c_E_ADDRESS+2
+            lda  cx16.r1
+            sta  p8v_entry+p8c_E_SIZE+1
+            lda  cx16.r1+1
+            sta  p8v_entry+p8c_E_SIZE+2
+            rts
+        }}
     }
 
     ; where the entry's region is, in pieces of 256 bytes
@@ -451,21 +615,25 @@ xmem {
     }
 
     ; the entries of an earlier program's scratch regions are of no use to this one
-    sub drop_scratch() {
-        ubyte slot
-        for slot in 1 to SLOTS - 1 {
-            if load_entry(slot) and entry[E_KIND] == SCRATCH {
-                entry[E_KIND] = FREE
-                store_entry(slot)
-            }
-        }
-    }
-
-    sub checksum(uword address, ubyte count) -> uword {
-        uword sum = $a55a
-        ubyte i
-        for i in 0 to count - 1
-            sum += @(address + i)
-        return sum
+    asmsub drop_scratch() clobbers(A, X, Y) {
+        %asm {{
+            lda  #1
+            sta  p8v_c_slot
+-           lda  p8v_c_slot
+            jsr  p8s_load_entry
+            beq  +
+            lda  p8v_entry+p8c_E_KIND
+            cmp  #p8c_SCRATCH
+            bne  +
+            lda  #p8c_FREE
+            sta  p8v_entry+p8c_E_KIND
+            lda  p8v_c_slot
+            jsr  p8s_store_entry
++           inc  p8v_c_slot
+            lda  p8v_c_slot
+            cmp  #p8c_SLOTS
+            bne  -
+            rts
+        }}
     }
 }

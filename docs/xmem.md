@@ -381,8 +381,11 @@ a kept region.
   auxiliary memory and the TRS-80 Model 4's second 64 KB: there it is the
   module that says no for now.  On a MEGA65 without attic RAM, its chip RAM
   banks 4 and 5.
-- A smaller `xmem` still: with `xpages` it adds some 4.6 KB to a C64
-  program (5.7 KB before it counted in pieces of 256 bytes).
+- A smaller `xmem` still.  A program that finds the memory, keeps a
+  region, has pages in it and copies both ways is larger by 3.0 KB on the
+  C64 (C128 3.5, X16 2.9, MEGA65 4.7), of which some 590 bytes are the
+  REU's driver; the catalog and the page cache are in assembly.  What is
+  left is mostly `init`, `keep`/`reserve` and the REU's detection.
 
 ## Tested
 
