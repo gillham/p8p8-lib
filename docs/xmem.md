@@ -1,8 +1,8 @@
 # Sharing extended memory: regions by name (`xmem`)
 
-For the C64 and the C128 with a RAM Expansion Unit, and for the Commander
-X16's banked RAM ("Other machines" below has what differs there; the
-examples are the REU's).  Such memory has many users: the compiler's overlays, a library that saves the
+For the C64 and the C128 with a RAM Expansion Unit, the C128's own second
+64 KB, the Commander X16's banked RAM and the MEGA65's attic RAM ("Other
+machines" below has what differs on each; the examples are the REU's).  Such memory has many users: the compiler's overlays, a library that saves the
 screen under its menus, another that receives a download, an editor's text.
 `xmem` is where they all ask for their part, so that none of them has to
 know about the others, and so that what one program leaves for the next is
@@ -81,9 +81,27 @@ no.
 
 | Machine | Behind `xmem` | |
 |---|---|---|
-| C64, C128 | the REU | copied; `ALWAYS` false; the area at 0 or $080000 |
+| C64 | the REU | copied; `ALWAYS` false; the area at 0 or $080000 |
+| C128 | the REU when there is one, else RAM bank 1 (62 KB) | copied; `ALWAYS` true |
 | Commander X16 | the banked RAM | used in place or copied; `ALWAYS` true |
+| MEGA65 | the attic RAM | copied by DMA; `ALWAYS` false (some boards have none) |
 | every other | nothing yet | `AVAILABLE` false |
+
+**The C128.**  With an REU everything is as on the C64.  Without one, `xmem`
+uses the machine's second 64 KB, RAM bank 1, from $0400 to $fbff: 62 KB, so
+`xmem.init()` is true on every C128.  Which it is, is decided when the
+program runs.  A copy to or from bank 1 changes banks for every byte and
+takes about 25 ms a kilobyte, with interrupts off; its loop is put into
+BASIC's input buffer at $0200, which a program does not use while it
+runs.  Bank 1 keeps its contents over a reset.  A program with overlays
+needs the REU as before.
+
+**The MEGA65.**  The attic RAM is at $8000000 and is copied by the DMA
+controller.  A program's overlays are its first 128 KB, so address 0 of
+`xmem` is $8020000 in every program; `init()` finds how far the memory
+reaches (8 MB on a MEGA65 and in xmega65: 8,064 KB for `xmem`).  A board
+without attic RAM (the Nexys boards) has no extended memory: `init()` is
+false there.  Tried in xmega65 only.
 
 **The Commander X16.**  An address of `xmem` counts through the RAM banks,
 8 KB each, from the first bank that is not an overlay's: bank 1 in a
@@ -351,14 +369,17 @@ a kept region.
 
 - More containers: a ring (a stream whose front is dropped as it is read);
   file to region and back.
-- Extended memory behind the module on the MEGA65 (attic RAM), the C128's
-  second RAM bank, the Atari 130XE, the Apple II's auxiliary memory and
-  the TRS-80 Model 4's second 64 KB: there it is the module that says no
-  for now.
+- Extended memory behind the module on the Atari 130XE, the Apple II's
+  auxiliary memory and the TRS-80 Model 4's second 64 KB: there it is the
+  module that says no for now.  On a MEGA65 without attic RAM, its chip RAM
+  banks 4 and 5.
+- A smaller `xmem`: with `xpages` it adds some 5.7 KB to a C64 program.
 
 ## Tested
 
-`make reucheck` in the compiler's repository.  On the X16, in x16emu:
+`make reucheck` in the compiler's repository.  On the MEGA65, in xmega65,
+and on the C128 without an REU, in x128: regions, pages (and on the MEGA65
+the stream and the stack).  On the X16, in x16emu:
 regions with a second `init()`, the stream and the stack, pages in place,
 and regions beside a program's overlays.  In VICE: regions with an REU
 of 128 KB to 16 MB and without one, on the C64 and the C128; a second
