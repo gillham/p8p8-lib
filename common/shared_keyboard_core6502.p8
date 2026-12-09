@@ -114,7 +114,9 @@ _put        ldy  p8v_q_in
 
             ; three keys at the corners of a rectangle make the fourth look pressed: two
             ; rows with two keys in the same places cannot be told apart from that
-_changed    ldx  #p8b_kdev.p8c_ROWS-1
+_changed
+        .if p8b_kdev.p8c_GHOSTS != 0
+            ldx  #p8b_kdev.p8c_ROWS-1
 _first      lda  p8b_kdev.p8v_now,x
             beq  _next
             txa
@@ -134,6 +136,9 @@ _second     dey
             rts
 _next       dex
             bne  _first
+        .else
+            ldx  #0                     ; (keys that report themselves: no such thing)
+        .endif
             stx  p8b_keyboard.p8v_ghosted
             ; who is held; and a modifier is no event: it counts as held before
             stx  p8v_held_mods

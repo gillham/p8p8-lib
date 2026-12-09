@@ -1,8 +1,9 @@
 # The keyboard scanner (`keyboard`)
 
-For the C64 and the VIC-20 (`-target c64`, `vic20` and its three expanded
-kinds); `%import keyboard` works for every target, and says so where there
-is no scanner yet (see "Other machines").
+For the C64, the VIC-20 (`vic20` and its three expanded kinds), the C128
+and the Commander X16; `%import keyboard` works for every target, and says
+so where there is no scanner yet (see "Other machines").  The C128 and the
+X16 differ in a few things: see their sections.
 
 The KERNAL gives a program one key at a time, with the modifiers read when
 the key is taken and not when it was pressed, the two shift keys as one,
@@ -91,6 +92,51 @@ is an event like the first, with the modifiers of that moment.
   key like the others (`key` 3).
 - Shift with C= does not change the character set while the scanner is on.
 
+## The C128
+
+The whole keyboard, with the number pad and the keys of the top row: 88
+places, `kdev.ESC`, `kdev.TAB`, `kdev.HELP`, `kdev.ALT`, `kdev.TOP_UP` and
+the others.  ALT is the modifier `keyboard.ALT`; a key typed with it is
+what it is without.  CAPS LOCK and 40/80 DISPLAY are switches and are not
+looked at.
+
+- **Thirteen bytes at `$0290`** (`kdev.STUB_AT`, in the BASIC input
+  buffer) are the scanner's while it is on.  The C128's interrupt arrives
+  with the BASIC ROM where the program is, and those bytes show the
+  program again before the scan.  (`xmem` on a C128 without an REU uses
+  `$0200`-`$0277`; the two do not meet.)
+- **The KERNAL still reads the keyboard**, because its reading is inside
+  the part of its routine that also keeps the split screen and the
+  cursor.  What it reads is dropped (its vector at `$033a` is pointed at
+  its own way out), so its buffer gets no keys, but the keyboard is read
+  twice an interrupt.  The function keys' texts and CTRL-S do nothing
+  while the scanner is on.
+
+## The Commander X16
+
+The X16 has no matrix: the KERNAL is told of every key going down and up
+and tells the program, through `cx16.KEYHDL`.  The scanner takes that
+vector and the interrupt's, and a key's place is its number (the numbers of
+the IBM keyboards, 1 to 126: `kdev.RETURN` 43, `kdev.SPACE` 61, `kdev.ESC`
+110, `kdev.F1` 112 to F12 at 123, the cursor keys, `kdev.PAGE_UP` and the
+others).
+
+- **What a key is comes from the KERNAL's tables for the layout that is
+  set**, so the keyboard is the one the machine was told it has.  Dead
+  keys and CAPS LOCK are not looked at.  A program that uses the ISO
+  character set says `kdev.table_set = kdev.TABLES_ISO`.
+- **The modifiers are the KERNAL's**: the left Alt key is
+  `keyboard.COMMODORE`, the right one (AltGr) is COMMODORE and CONTROL
+  together, the two keys beside them are `keyboard.ALT`.  The two CTRL
+  keys are one.
+- **No ghosts**: every key reports itself, any number at once
+  (`keyboard.ghosted` stays false), as far as the keyboard itself can.
+- **STOP is the Pause key** (`key` 3); CTRL with C is `'c'` with CONTROL.
+  The KERNAL sees no key while the scanner is on, so `cbm.STOP()` is never
+  true then, and the keys that stand for a joystick do nothing.
+- `get()` uses the zero page's scratch bytes and the RAM bank register
+  (which it puts back): call it from the program, not from an interrupt.
+
 ## A program with an interrupt routine of its own
 
 `on()` puts a routine of the scanner's own at the KERNAL's interrupt vector
@@ -100,7 +146,10 @@ KERNAL's routine back: a routine that the program had set with
 `off()`.  A program with a routine of its own does not call `on()`: it
 calls `keyboard.start()` once and `keyboard.step()` from its routine at
 every interrupt.  `step()` uses the three registers and nothing else of the
-program's (no zero page), in decimal mode or not.
+program's (no zero page), in decimal mode or not.  On the C128 such a
+routine has to be where an interrupt can reach it (below `$4000`, or
+behind a few bytes that are), and on the X16 the program still calls
+`kdev.hook()` for the keys, or takes `cx16.KEYHDL` itself.
 
 ## What it costs
 
@@ -108,18 +157,20 @@ On the C64 and the VIC-20 some 580 bytes and 82 of variables, and in the
 interrupt about 0.3 ms a scan while no key is down, 0.7 ms while one is
 held, 1.5 ms for a scan in which a key goes down.  (It is in assembly
 there; it was 860 bytes, and 160 for `sys.set_irq`, before 0.11.2 was
-out.)  Nothing of it is in a program that does not call it.
+out.)  The C128's is some 650 bytes and reads eleven lines for eight; the
+X16's some 610, and its interrupt has no keyboard to read.  Nothing of it
+is in a program that does not call it.
 
 ## Other machines
 
 `%import keyboard` builds for every target.  Where there is no scanner yet
-(all but the C64 and the VIC-20), `keyboard.AVAILABLE` is `false`, `get()` gives no keys,
+(all but the four above), `keyboard.AVAILABLE` is `false`, `get()` gives no keys,
 and code written `if keyboard.AVAILABLE and ...` is left out of the
 program.  Whether a program uses the scanner where there is one is its own
 choice: a constant of its own, as for extended memory
 ([xmem.md](xmem.md), "A build with the REU and one without").
 
-To come: the C128, then the Commander X16 and the MEGA65.
+To come: the MEGA65.
 
 ## Tested
 
@@ -143,3 +194,11 @@ Ultimate, and **any key on a VIC-20**: its scan is the C64's with the
 VIA's addresses and the places from its ROM, and no key was pressed on
 one, real or emulated.  (In VICE the positional keymap, `-keymap 1`, has the two
 shift keys apart.)
+
+The C128's and the X16's were tried in emulators only (2026-12-09).  The
+C128's is turned on and off in x128 with the scanner above `$4000`, so the
+bytes in low memory are what runs it, and its tables are asked; **no key
+was pressed on a C128**, real or emulated.  The X16's test tells of keys
+through the KERNAL's vector as the KERNAL would (a letter, shift and CTRL,
+function and cursor keys, four keys at once, a held key repeating) in
+x16emu; no key of a real keyboard, and no layout but the US one.

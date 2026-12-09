@@ -52,14 +52,17 @@ kcore {
         }
         ; three keys at the corners of a rectangle make the fourth look pressed: two rows
         ; with two keys in the same places cannot be told apart from that
+        ; (kdev.GHOSTS 0: a keyboard whose keys report themselves has no such thing)
         ubyte r2
-        for r in 0 to kdev.ROWS - 2 {
-            if kdev.now[r] != 0 {
-                for r2 in r + 1 to kdev.ROWS - 1 {
-                    ubyte both = kdev.now[r] & kdev.now[r2]
-                    if both & (both - 1) != 0 {
-                        keyboard.ghosted = true
-                        return
+        if kdev.GHOSTS != 0 {
+            for r in 0 to kdev.ROWS - 2 {
+                if kdev.now[r] != 0 {
+                    for r2 in r + 1 to kdev.ROWS - 1 {
+                        ubyte both = kdev.now[r] & kdev.now[r2]
+                        if both & (both - 1) != 0 {
+                            keyboard.ghosted = true
+                            return
+                        }
                     }
                 }
             }

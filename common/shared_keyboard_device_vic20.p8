@@ -14,6 +14,7 @@ kdev {
     %option ignore_unused
 
     const ubyte ROWS = 8
+    const ubyte GHOSTS = 1              ; a matrix: three keys can make a fourth look pressed
     ubyte[ROWS] @shared now             ; what read() found
 
     ; the modifier keys: the byte of the matrix, the bit in it, the bit in the modifiers
