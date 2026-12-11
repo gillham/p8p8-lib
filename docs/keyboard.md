@@ -195,10 +195,11 @@ VIA's addresses and the places from its ROM, and no key was pressed on
 one, real or emulated.  (In VICE the positional keymap, `-keymap 1`, has the two
 shift keys apart.)
 
-The C128's and the X16's were tried in emulators only (2026-12-09).  The
-C128's is turned on and off in x128 with the scanner above `$4000`, so the
-bytes in low memory are what runs it, and its tables are asked; **no key
-was pressed on a C128**, real or emulated.  The X16's test tells of keys
-through the KERNAL's vector as the KERNAL would (a letter, shift and CTRL,
-function and cursor keys, four keys at once, a held key repeating) in
-x16emu; no key of a real keyboard, and no layout but the US one.
+The C128's test turns it on and off in x128 with the scanner above `$4000`,
+so the bytes in low memory are what runs it, and asks its tables; its keys
+were then pressed by hand in x128 (2026-12-09), the extra keys among them.
+Not on a real C128.  The X16's test tells of keys through the KERNAL's
+vector as the KERNAL would (a letter, shift and CTRL, function and cursor
+keys, four keys at once, a held key repeating) in x16emu; then it was
+tried by hand on a real Commander X16 (2026-12-10).  No layout but the US
+one.
