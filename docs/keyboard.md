@@ -131,12 +131,28 @@ others).
   keys are one.
 - **No ghosts**: every key reports itself, any number at once
   (`keyboard.ghosted` stays false), as far as the keyboard itself can.
-- **STOP is the Pause key** (`key` 3); CTRL with C is `'c'` with CONTROL.
-  A PC keyboard says that Pause was pressed and never that it was let
-  go, so the scanner has it down for one scan: every press is one event,
-  it does not repeat, and `keyboard.down(kdev.PAUSE)` is of little use.
-  The KERNAL sees no key while the scanner is on, so `cbm.STOP()` is never
-  true then, and the keys that stand for a joystick do nothing.
+- **STOP is the Pause key** (`key` 3; with shift it types `$83`, RUN, as
+  for the KERNAL); CTRL with C is `'c'` with CONTROL.  A PC keyboard says
+  that Pause was pressed and never that it was let go, so the scanner has
+  it down for one scan: every press is one event, it does not repeat, and
+  `keyboard.down(kdev.PAUSE)` is of little use.  CTRL with Pause is
+  another key for the keyboard, one that the machine's controller has no
+  number for: nothing arrives.
+- **The KERNAL's keyboard is off while the scanner is on.**  The scanner
+  takes every key that goes down before the KERNAL looks at it, so
+  `cbm.STOP()` is never true, the keys that stand for a joystick do
+  nothing, CAPS LOCK and NUM LOCK do not change (nor their lights), and
+  the KERNAL's own modifiers (`kbdbuf_get_modifiers`) do not follow the
+  keys: ask `keyboard.mods()`.  A key that is let go the KERNAL does hear
+  of, so that a modifier held when the scanner was turned on is not held
+  for ever after.
+- **A key can stay down** when the machine's controller had no room for
+  its release (its buffer is full when interrupts are off for long while
+  keys are typed): the scanner has it down until it is pressed and let go
+  again.  Rare, and the KERNAL does not have it, as it only looks at keys
+  going down.
+- Ctrl+Alt+Del and Ctrl+Alt+PrtScr are the controller's own (reset, NMI),
+  with or without the scanner.
 - `get()` uses the zero page's scratch bytes and the RAM bank register
   (which it puts back): call it from the program, not from an interrupt.
 

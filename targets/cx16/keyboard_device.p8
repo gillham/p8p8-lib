@@ -7,7 +7,10 @@
 ; has the list).  hook() puts a routine there that keeps a bit for each key in `now`,
 ; which is the matrix the scanner works on: a key's place is its number.  Every key is
 ; taken, so the KERNAL's buffer gets none while the scanner is on.  That also means the
-; KERNAL does not see STOP (cbm.STOP) nor the keys that stand for a joystick then.
+; KERNAL does not see STOP (cbm.STOP) nor the keys that stand for a joystick then, nor
+; CAPS LOCK, NUM LOCK and the modifiers going down (it is told of every key let go).
+; A release of a key the controller has no number for arrives as $80: bit 0 of now[0],
+; which is no key's.
 ;
 ; What a key is comes from the KERNAL's own tables for the layout that is set (in RAM
 ; bank 0 from $a000, eleven of 128 bytes, the first byte of each saying which modifiers
@@ -131,7 +134,9 @@ _done       lda  p8v_now+(p8c_PAUSE/8)
             ; the table that begins with A, and in it the byte of key Y
 _lookup     cpy  #p8c_PAUSE
             bne  +
-            lda  #3                     ; (the KERNAL's STOP: no table has this key)
+            lsr  a                      ; (the KERNAL's STOP: no table has this key;
+            lda  #6                     ; with shift it is RUN, $83)
+            ror  a
             rts
 +           sta  P8ZP_SCRATCH_B1
             lda  $00
@@ -196,9 +201,13 @@ _back       tax
 _interrupt  jsr  p8b_kcore.p8s_step
             jmp  (p8v_old_irq)
             ; A: the key's number, bit 7 set when it was let go.  The answer 0: the
-            ; KERNAL does nothing with it.
+            ; KERNAL does nothing with it.  That is the answer for a key that goes down.
+            ; One that is let go the KERNAL hears of too: it only forgets a modifier and
+            ; a key that stands for a joystick then, which it would otherwise go on
+            ; taking for held, after off() too, when the key was down before on().
 _key        phx
             phy
+            pha
             tay
             and  #7
             tax
@@ -218,10 +227,13 @@ _key        phx
 +           eor  #$ff
             and  p8v_now,x
 +           sta  p8v_now,x
+            pla
             ply
             plx
+            cmp  #$80
+            bcs  +
             lda  #0
-            rts
++           rts
 _bits       .byte  1, 2, 4, 8, 16, 32, 64, 128
             ; !notreached!
         }}
