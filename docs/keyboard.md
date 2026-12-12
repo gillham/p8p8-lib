@@ -132,6 +132,9 @@ others).
 - **No ghosts**: every key reports itself, any number at once
   (`keyboard.ghosted` stays false), as far as the keyboard itself can.
 - **STOP is the Pause key** (`key` 3); CTRL with C is `'c'` with CONTROL.
+  A PC keyboard says that Pause was pressed and never that it was let
+  go, so the scanner has it down for one scan: every press is one event,
+  it does not repeat, and `keyboard.down(kdev.PAUSE)` is of little use.
   The KERNAL sees no key while the scanner is on, so `cbm.STOP()` is never
   true then, and the keys that stand for a joystick do nothing.
 - `get()` uses the zero page's scratch bytes and the RAM bank register

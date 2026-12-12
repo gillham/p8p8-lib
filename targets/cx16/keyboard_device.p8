@@ -75,10 +75,28 @@ kdev {
     uword @shared old_irq
     uword @shared old_key
 
-    ; (nothing to read: the KERNAL tells of every key, see hook)
+    ubyte @shared pause_seen            ; the Pause key was down in the scan before
+
+    ; Nothing to read: the KERNAL tells of every key, see hook.  But a PC keyboard says
+    ; that Pause was pressed and never that it was let go: it is down for one scan, and
+    ; then let go here, so that every press is a STOP.
     asmsub read() -> bool @A {
         %asm {{
-            lda  #1
+            lda  p8v_now+(p8c_PAUSE/8)
+            and  #1<<(p8c_PAUSE&7)
+            beq  _done
+            lda  p8v_pause_seen
+            bne  +
+            inc  p8v_pause_seen
+            bne  _done
++           lda  p8v_now+(p8c_PAUSE/8)
+            and  #255-(1<<(p8c_PAUSE&7))
+            sta  p8v_now+(p8c_PAUSE/8)
+_done       lda  p8v_now+(p8c_PAUSE/8)
+            and  #1<<(p8c_PAUSE&7)
+            bne  +
+            sta  p8v_pause_seen
++           lda  #1
             rts
         }}
     }
@@ -156,6 +174,7 @@ _back       tax
 -           sta  p8v_now,x
             dex
             bpl  -
+            sta  p8v_pause_seen
             lda  cbm.CINV
             sta  p8v_old_irq
             lda  cbm.CINV+1
