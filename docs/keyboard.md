@@ -175,7 +175,7 @@ behind a few bytes that are), and on the X16 the program still calls
 On the C64 and the VIC-20 some 580 bytes and 82 of variables, and in the
 interrupt about 0.3 ms a scan while no key is down, 0.7 ms while one is
 held, 1.5 ms for a scan in which a key goes down.  (It is in assembly
-there; it was 860 bytes, and 160 for `sys.set_irq`, before 0.11.2 was
+there; it was 860 bytes, and 160 for `sys.set_irq`, before 0.12.0 was
 out.)  The C128's is some 650 bytes and reads eleven lines for eight; the
 X16's some 610, and its interrupt has no keyboard to read.  Nothing of it
 is in a program that does not call it.
