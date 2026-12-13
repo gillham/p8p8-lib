@@ -26,6 +26,7 @@
 ; p8c assembles this file from a few lines that define
 ;       p8_entry        where the program begins
 ;       p8_stamp        the stamp
+;       p8_ask          0: no name is asked for when the file is not found (-ovnofallback)
 ;       p8_files        a macro with the names to try: for each its length as a byte and
 ;                       its text, and a 0 after the last
 
@@ -83,7 +84,11 @@ ask     ldx  #0                 ; none of them: a name is asked for
         jsr  CHROUT
         inx
         bne  -
-+       stz  stale
++
+        .if p8_ask == 0
+        rts                     ; (built with -ovnofallback: back to BASIC)
+        .else
+        stz  stale
         ldx  #0
 -       lda  message_ask,x
         beq  +
@@ -110,6 +115,7 @@ ask     ldx  #0                 ; none of them: a name is asked for
         sta  ptr+1
         jsr  try
         bcs  ask
+        .endif
 found   ldx  #0
 -       lda  image,x
         sta  $0400,x
@@ -170,9 +176,11 @@ first   .fill  6
 stale   .byte  0
 message_none    .null  "?cannot load the program's file", 13
 message_stale   .null  "(one that was found is of another build)", 13
-message_ask     .null  "its name (nothing: give up)? "
 names   #p8_files
+        .if p8_ask != 0
+message_ask     .null  "its name (nothing: give up)? "
 typed   .fill  81
+        .endif
 
 image   .logical $0400
 record

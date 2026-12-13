@@ -34,6 +34,8 @@
 ;       p8_overlay_sizes        a table: the size of each overlay's code (words, overlay 1 first)
 ;       p8_overlay_select       the address of the records that name an overlay
 ;       p8_overlay_file         a macro with the file's name as .text
+;       p8_overlay_root         0: the file is looked for in the current directory only
+;                               (p8c -ovnofallback)
 ;       p8_overlay_count        the highest overlay's number
 ;       p8_overlay_auto         1: the base is found; 0: it is p8_overlay_store
 ;       p8_overlay_store        the base then (0 or $080000)
@@ -303,6 +305,7 @@ small   lda  small_bank
 load
         lda  #$80
         sta  loaded
+        sta  state              ; (no file has been read yet)
         lda  #$55               ; is there an REU?  (its registers keep what is written)
         sta  REU_C64BASE
         cmp  REU_C64BASE
@@ -339,8 +342,9 @@ load
         sbc  #>((p8_overlay_count + 1) << 4)
         bcc  no_room
 +
-        ; are the overlays there already?
-        lda  #0
+        ; are the overlays there already?  (And after a file has been read: was it this
+        ; program's?  The sum of what is in the REU says.)
+verify  lda  #0
         sta  sum
         sta  sum+1
         lda  #p8_overlay_count
@@ -388,11 +392,18 @@ _next   dec  loading
         cmp  #>p8_overlay_id
         bne  +
         rts                     ; they are: nothing to read
++       bit  state
+        bmi  +
+        inc  state              ; a file was read, and it is of another build
+        bne  next
 +
+        ; the file: in the drive's current directory, and when it is not there, in the
+        ; root of the disk ("//:name", for a drive that has directories; a program built
+        ; with -ovnofallback is without that second place)
         lda  #fname_end-fname
         ldx  #<fname
         ldy  #>fname
-        jsr  SETNAM
+open    jsr  SETNAM
         lda  #2
         ldx  $ba                ; the device the program came from
         bne  +
@@ -422,9 +433,30 @@ record
         bne  body
         jsr  byte               ; which overlay comes next
         sta  loading
-        jmp  record
+        cmp  #p8_overlay_count+1
+        bcc  record
+bad     jmp  loaded_all         ; (no file of overlays, or not this program's: what is in
+                                ; the REU now does not add up, and that is said)
 body
-        jsr  byte
+        ; an overlay's bytes: they go to the window, and are as many as this program's
+        ; overlay of that number has.  Anything else is not written anywhere.
+        lda  store+1
+        cmp  #<p8_overlay_window
+        bne  bad
+        lda  store+2
+        cmp  #>p8_overlay_window
+        bne  bad
+        lda  loading
+        beq  bad
+        asl  a
+        tay
+        lda  left
+        cmp  p8_overlay_sizes-2,y
+        bne  bad
+        lda  left+1
+        cmp  p8_overlay_sizes-1,y
+        bne  bad
+-       jsr  byte
 store   sta  $ffff
         inc  store+1
         bne  +
@@ -435,7 +467,7 @@ store   sta  $ffff
 +       dec  left
         lda  left
         ora  left+1
-        bne  body
+        bne  -
         lda  loading
         ldx  #$90               ; from main memory into the REU, now
         jsr  transfer
@@ -443,7 +475,10 @@ store   sta  $ffff
 loaded_all
         jsr  CLRCHN
         lda  #2
-        jmp  CLOSE
+        jsr  CLOSE
+        lda  #0
+        sta  state
+        jmp  verify
 
 ; a byte into the sum: the sum is turned left by a bit, and the byte put into its low
 ; byte (as p8c does it: overlay_step in the compiler's main.p8)
@@ -457,18 +492,30 @@ add
         rts
 
 byte
-        jsr  CHRIN
-        pha
         jsr  READST
-        and  #$83               ; (time out, or no such device)
+        and  #$c3               ; (time out, no such device, or the file has ended)
         bne  +
+        jmp  CHRIN
++       pla                     ; (where byte was called from)
         pla
-        rts
-+       pla
 no_file
         jsr  CLRCHN
         lda  #2
         jsr  CLOSE
+next
+        .if p8_overlay_root != 0
+        lda  $b7                ; the name's length: was that the one in the root?
+        cmp  #fname_end-root
+        beq  +
+        lda  #fname_end-root
+        ldx  #<root
+        ldy  #>root
+        bne  open
++
+        .endif
+        ldx  #message_mismatch-message_reu
+        lsr  state              ; (bit 0: a file was there that was not this program's)
+        bcs  show
         ldx  #message_file-message_reu
         .byte  $2c              ; (skips the next instruction)
 no_room
@@ -476,18 +523,22 @@ no_room
         .byte  $2c
 no_reu
         ldx  #0
--       lda  message_reu,x
+show    lda  message_reu,x
         beq  +
         jsr  CHROUT
         inx
-        bne  -
+        bne  show
 +       ldx  prog8_lib.orig_stackpointer        ; the program ends here
         txs
         jmp  p8_sys_startup.cleanup_at_exit
 
 message_reu     .null  13, "?overlays need a ram expansion unit", 13
+message_mismatch .text  13, "?mismatch"   ; (and the next one after it)
 message_file    .null  13, "?cannot load the program's overlays", 13
 message_room    .null  13, "?reu full: kept data where overlays go", 13
+        .if p8_overlay_root != 0
+root            .text  "//:"
+        .endif
 fname           #p8_overlay_file
 fname_end
 
@@ -504,6 +555,7 @@ small_bank      .byte  0
 small_at        .word  0
 small_y         .byte  0
 loading         .byte  0
+state           .byte  0        ; $80: no file read yet; 1: one that was of another build
 left            .word  0
 sum             .word  0
 save_a          .byte  0
