@@ -1,12 +1,21 @@
 ; The loader of a program with overlays, for the Commander X16 (p8p8).
 ;
 ; p8c writes two files for such a program: this loader as name.prg, and name.non with
-; the main program and every overlay.  The loader moves itself into the "golden RAM" at
-; $0400, where nothing it loads can land on it, reads the file and jumps to the
-; program.  The file is a list of records in 64tass's nonlinear format:
+; the main program and every overlay.  The file is a list of records in 64tass's
+; nonlinear format:
 ;       length (2 bytes), address (2 bytes), that many bytes;    a length of 0 ends it
 ; A record of one byte at address 0 chooses the RAM bank, so that the record after it
-; puts an overlay into that bank's window at $a000.
+; puts an overlay into that bank's window at $a000.  The first record is two bytes for
+; $07fe: the stamp, a sum of everything behind it, which the loader has too.  A file
+; with another stamp is of another build and is not this program's.
+;
+; The loader has two parts.  The first stays where it was loaded and finds the file: it
+; tries the names p8c gave it one after the other (the file in the current directory,
+; in each directory of -ovpath, in the root), and when none is there, or none with the
+; right stamp, asks for a name.  It leaves the file open, with its first record read.
+; The second part is moved into the "golden RAM" at $0400, where nothing it loads can
+; land on it; it reads the rest of the file, over the first part too, and jumps to the
+; program.
 ;
 ; The file is read from the device the loader itself was loaded from: the ROM's "current
 ; device", which LOAD has just set.  (Should it hold something that is no disk device,
@@ -16,7 +25,9 @@
 ;
 ; p8c assembles this file from a few lines that define
 ;       p8_entry        where the program begins
-;       p8_file         a macro with the file's name as .text
+;       p8_stamp        the stamp
+;       p8_files        a macro with the names to try: for each its length as a byte and
+;                       its text, and a 0 after the last
 
 SETLFS  = $ffba
 SETNAM  = $ffbd
@@ -39,7 +50,67 @@ count   = $26           ; how many bytes the ROM read in one go
         .null  $9e, format(" %d ", start)
 +       .word  0
 start
+        lda  #<names
+        sta  ptr
+        lda  #>names
+        sta  ptr+1
+next    lda  (ptr)              ; the names p8c gave, one after the other
+        beq  ask
+        sta  count
+        inc  ptr
+        bne  +
+        inc  ptr+1
++       jsr  try
+        bcc  found
+        clc
+        lda  ptr
+        adc  count
+        sta  ptr
+        bcc  next
+        inc  ptr+1
+        bra  next
+ask     ldx  #0                 ; none of them: a name is asked for
+-       lda  message_none,x
+        beq  +
+        jsr  CHROUT
+        inx
+        bne  -
++       lda  stale
+        beq  +
         ldx  #0
+-       lda  message_stale,x
+        beq  +
+        jsr  CHROUT
+        inx
+        bne  -
++       stz  stale
+        ldx  #0
+-       lda  message_ask,x
+        beq  +
+        jsr  CHROUT
+        inx
+        bne  -
++       ldx  #0                 ; (a line from the screen, as INPUT reads one)
+-       jsr  CHRIN
+        cmp  #13
+        beq  +
+        cpx  #80
+        bcs  -
+        sta  typed,x
+        inx
+        bra  -
++       stx  count
+        jsr  CHROUT
+        lda  count
+        bne  +
+        rts                     ; an empty line: back to BASIC
++       lda  #<typed
+        sta  ptr
+        lda  #>typed
+        sta  ptr+1
+        jsr  try
+        bcs  ask
+found   ldx  #0
 -       lda  image,x
         sta  $0400,x
         lda  image+$100,x
@@ -48,10 +119,13 @@ start
         bne  -
         jmp  $0400
 
-image   .logical $0400
-        lda  #fname_end-fname
-        ldx  #<fname
-        ldy  #>fname
+; The file with the name at ptr, count bytes long, is opened and its first record read.
+; Carry clear: it is this program's, and it is open as the input.  Carry set: there is
+; no such file, or it has another stamp (stale is set then), and nothing is open.
+try
+        lda  count
+        ldx  ptr
+        ldy  ptr+1
         jsr  SETNAM
         lda  #2
         ldx  FA                 ; the device the loader came from, when it is a disk
@@ -63,11 +137,44 @@ image   .logical $0400
 +       ldy  #2
         jsr  SETLFS
         jsr  OPEN
-        bcs  +
+        bcs  nofile
         ldx  #2
         jsr  CHKIN
-        bcc  record
-+       jmp  failed
+        bcs  nofile
+        ldx  #0
+-       jsr  CHRIN
+        sta  first,x
+        jsr  READST             ; (the file has more than its first record, so
+        bne  nofile             ; anything but 0 here is no file of ours)
+        inx
+        cpx  #6
+        bcc  -
+        ldx  #5
+-       lda  first,x
+        cmp  wanted,x
+        bne  other
+        dex
+        bpl  -
+        clc
+        rts
+other   lda  #1
+        sta  stale
+nofile  jsr  CLRCHN
+        lda  #2
+        jsr  CLOSE
+        sec
+        rts
+
+wanted  .word  2, $07fe, p8_stamp
+first   .fill  6
+stale   .byte  0
+message_none    .null  "?cannot load the program's file", 13
+message_stale   .null  "(one that was found is of another build)", 13
+message_ask     .null  "its name (nothing: give up)? "
+names   #p8_files
+typed   .fill  81
+
+image   .logical $0400
 record
         jsr  byte
         sta  left
@@ -169,7 +276,5 @@ byte
         pla
         bra  failed
 message .null  "?cannot load the program's file", 13
-fname   #p8_file
-fname_end
         .cerror * > $0600, "the overlay loader is larger than two pages"
         .here
