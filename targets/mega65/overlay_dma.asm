@@ -273,7 +273,10 @@ no_file
         jsr  CHROUT
         inx
         bne  -
-+       ldx  prog8_lib.orig_stackpointer        ; the program ends here
++       sta  loaded             ; (A is 0.  The program is still in memory and may be RUN
+        sta  current            ; again: nothing is loaded, nothing is in the window, and
+        sta  active             ; no overlay's code is running)
+        ldx  prog8_lib.orig_stackpointer        ; the program ends here
         txs
         jmp  p8_sys_startup.cleanup_at_exit
 
