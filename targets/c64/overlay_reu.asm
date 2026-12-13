@@ -56,6 +56,8 @@ OPEN    = $ffc0
 CLOSE   = $ffc3
 CHKIN   = $ffc6
 CLRCHN  = $ffcc
+GETIN   = $ffe4
+SCNKEY  = $ff9f
 CHRIN   = $ffcf
 CHROUT  = $ffd2
 READST  = $ffb7
@@ -531,9 +533,36 @@ show    lda  message_reu,x
 +       sta  loaded             ; (A is 0.  The program is still in memory and may be RUN
         sta  current            ; again: nothing is loaded, nothing is in the window, and
         sta  active             ; no overlay's code is running)
+        .if p8_overlay_reset != 0
+        ; A program that uses BASIC's zero page cannot go back to BASIC: it ends with a
+        ; reset, whose address its start put on the stack.  The message would be gone
+        ; with the screen, so a key is waited for first (the keyboard is scanned here:
+        ; the program may have the interrupt that does it turned off).
+        ldx  #0
+-       lda  message_key,x
+        beq  +
+        jsr  CHROUT
+        inx
+        bne  -
++
+-       jsr  GETIN              ; (what was typed before)
+        bne  -
+wait_key
+        jsr  SCNKEY
+        jsr  GETIN
+        beq  wait_key
+        ldx  prog8_lib.orig_stackpointer
+        dex                     ; (the reset's address stays on the stack: the program's
+        dex                     ; end returns there)
+        .else
         ldx  prog8_lib.orig_stackpointer        ; the program ends here
+        .endif
         txs
         jmp  p8_sys_startup.cleanup_at_exit
+
+        .if p8_overlay_reset != 0
+message_key     .null  "press a key", 13
+        .endif
 
 message_reu     .null  13, "?overlays need a ram expansion unit", 13
 message_mismatch .text  13, "?mismatch"   ; (and the next one after it)
