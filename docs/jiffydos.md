@@ -12,9 +12,10 @@ variables to reach these locations went back to a BASIC whose function
 keys printed garbage (F1 a stray character where the directory should
 be), or whose default drive was another.
 
-p8p8's lists leave these locations out.  Upstream's lists have them.
+A program built with p8p8 puts back what was in them.  One built with
+upstream's compiler does not.
 
-## What is left out
+## The locations
 
 | Machine | Location | What JiffyDOS keeps there |
 |---|---|---|
@@ -25,37 +26,47 @@ p8p8's lists leave these locations out.  Upstream's lists have them.
 | VIC-20 | `$be` | the default drive |
 | VIC-20 | `$9b` | a switch: not 0, and the function keys type nothing |
 
-On the C64 this is for `%zeropage basicsafe` and `floatsafe`, on the VIC-20
-(all four memory sizes) for `basicsafe`.  The lists are in each machine's
-`targets/<machine>/target.properties`, with upstream's list beside them.
+They are the line `zp_restore` in the machine's
+`targets/<machine>/target.properties`.  The `basicsafe` list itself is
+upstream's, so a program has as much zero page as with upstream's
+compiler, the three pairs for words and pointers on the C64 among it.
 
-| Machine | `basicsafe` locations | upstream's |
-|---|---|---|
-| C64 | 14 | 18 |
-| VIC-20 | 10 | 14 |
-
-Nothing changes on the C128: JiffyDOS there puts back what it uses of the
-list (`$b0-$b1`, during a transfer), and its function keys are the
+Nothing is needed on the C128: JiffyDOS there puts back what it uses of
+the list (`$b0-$b1`, during a transfer), and its function keys are the
 machine's own.
 
-## A program that wants them
+## What a program does
 
-`%zeropage kernalsafe` and `full` still give these locations out.  A
-program with one of those ends with a reset, and JiffyDOS sets its values
-again when the machine starts.  While such a program runs, JiffyDOS's
-function keys and its default drive are the program's to break: that
-matters only to a program that lets the user type at JiffyDOS's commands.
+A `%zeropage basicsafe` program that got one of these locations for a
+variable copies it away as its first step and copies it back as its last,
+in the library's clean-up: at the end of `main.start`, at `sys.exit()`,
+and when a program with overlays gives up.  That is 10 bytes of code and
+one of memory for each location it got, and 4 bytes once; 44 for all four
+of a C64.  A program that got none of them has none of this.
 
-A `basicsafe` program can still name a location itself
-(`&ubyte counter = $be`).  It should then put back what was there before
-it ends.
+What this does not cover:
 
-## What stays in the lists
+- **A program that does not reach its end.**  After RUN/STOP and RESTORE,
+  or a crash, the locations hold the program's variables.  JiffyDOS's
+  function keys are wrong then until the machine is reset.
+- **While the program runs** the locations are the program's.  That
+  matters to a program that lets the user type at BASIC's prompt or at
+  JiffyDOS's commands in the middle of its run, and to one that relies on
+  JiffyDOS's default drive.
+- **A location a program names itself** (`&ubyte counter = $be`).  It
+  should put back what was there.
+- **`%zeropage kernalsafe` and `full`.**  Such a program ends with a reset,
+  and JiffyDOS sets its values again when the machine starts.
 
-JiffyDOS also uses `$9f` (the file number of its command channel) and
-`$a6` on both machines, and `$9c` on the VIC-20 (its serial routines).
-Each is written before it is read inside one command, so a program's
-variable there does no harm afterwards.
+`%zpreserved $b0,$b1` (and the same for `$be,$bf`) keeps a program out of
+them altogether.
+
+## What else JiffyDOS uses of the lists
+
+`$9f` (the file number of its command channel) and `$a6` on both machines,
+and `$9c` on the VIC-20 (its serial routines).  Each is written before it
+is read inside one command, so a program's variable there does no harm
+afterwards, and they are not put back.
 
 ## How this was found
 
@@ -69,5 +80,9 @@ only through a table of JiffyDOS's commands can be missed by the tool
 not in the table above was not found in use, which is less than shown to
 be free.
 
-Tried on a machine: the C64's function keys, by the report that started
-this.  Not tried: the VIC-20, and other versions of JiffyDOS than 6.01.
+Tried: that the locations hold after the program what they held before,
+in VICE with the stock ROMs, for the C64 and the VIC-20 (`make zpkeep` in
+the compiler's repository).  The C64's function keys with JiffyDOS, by the
+report that started this, before the change.  Not tried: a program built
+this way on a machine with JiffyDOS, and other versions of JiffyDOS than
+6.01.

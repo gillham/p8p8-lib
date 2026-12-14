@@ -1073,6 +1073,12 @@ asmsub  cleanup_at_exit() {
         lda  #0
         sta  650    ; disable keyrepeats
 
+        ; (p8p8) what the program had of the zero page that the ROM wants back
+        ; (the target's zp_restore, docs/jiffydos.md): the compiler wrote the code,
+        ; and p8_zp_kept, how many locations
+        .if p8_zp_kept != 0
+        jsr  p8_zp_restore
+        .endif
 _exitcodeCarry = *+1
         lda  #0
         lsr  a
