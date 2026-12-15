@@ -83,6 +83,7 @@ be free.
 Tried: that the locations hold after the program what they held before,
 in VICE with the stock ROMs, for the C64 and the VIC-20 (`make zpkeep` in
 the compiler's repository).  The C64's function keys with JiffyDOS, by the
-report that started this, before the change.  Not tried: a program built
-this way on a machine with JiffyDOS, and other versions of JiffyDOS than
-6.01.
+report that started this, before the change; and after it, on a C64
+Ultimate with JiffyDOS: F1 gives its text again after a `basicsafe`
+program that uses much of the zero page has ended.  Not tried: the VIC-20
+with JiffyDOS, and other versions of JiffyDOS than 6.01.
