@@ -107,6 +107,14 @@ millisecond, during which the processor stands still.  On a machine with a
 turbo mode the transfer does not get as much faster as the processor does,
 so there a copy weighs more against the code around it.
 
+Measured on a C64 Ultimate (fetches of 3.8 KB): about 1.25 microseconds a
+byte at 1 MHz and about 0.27 at its 64 MHz, so the transfer is some 4.6
+times faster where the processor is 64 times faster.  As a guide for what a
+copy costs beside other work: a network receive of 892 bytes that is
+stashed at once takes about 0.24 ms more at 64 MHz (some 7% of a download
+at that machine's full speed of about 240 KB a second) and about 1.1 ms
+more at 1 MHz.
+
 ## Tested
 
 `make reucheck` in the compiler's repository: in VICE's `x64sc` with an REU

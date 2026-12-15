@@ -40,6 +40,14 @@ same on every machine; on the C64 and the C128 they are the `reu` module's
 | where | upwards from behind the overlays | downwards from the REU's end |
 | its address | the same in every run of the same program on the same REU | where it was made |
 
+A kept region outlasts a reset, and so does everything in it.  That is
+wrong for a record of what the machine was doing: a list of open network
+connections or files kept there would still say "open" after a reset that
+closed them, and the next program would act on it.  Such a record stays in
+main memory, which a reset clears, or it carries something that tells a
+reset has come in between (a number in main memory that is made anew at
+every start, and compared).
+
 A library reserves what it needs under a name of its own (start it with the
 library's name: `uilib_save`).  Names are up to 12 characters.  A region
 starts at a multiple of 256 bytes and its size is rounded up to one.
