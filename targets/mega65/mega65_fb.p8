@@ -23,8 +23,9 @@
 ;
 ; A pixel of 0 shows the background colour (c64.BGCOL0); the colours are the palette's
 ; (mega65_palette).  What is drawn is cut off at the picture's edges.
-; The cells are in bank 1 ($12000 on, where BASIC keeps its variables: they are gone
-; after the program), the pixels in banks 4 and 5.
+; The cells are in bank 1 ($1a000 on, where BASIC keeps its variables: they are gone
+; after the program), the pixels in banks 4 and 5.  The memory below them, from $12000
+; on, is left free: room for a network stack, which is mapped in at the start of it.
 
 %import mega65_dma
 
@@ -33,8 +34,8 @@ mega65_fb {
 
     const long PAGE0_ADDRESS = $40000       ; the pixels of the two pages
     const long PAGE1_ADDRESS = $50000
-    const long CELLS0_ADDRESS = $12000      ; their cells
-    const long CELLS1_ADDRESS = $12800
+    const long CELLS0_ADDRESS = $1a000      ; their cells (2000 bytes each)
+    const long CELLS1_ADDRESS = $1a800
     const long COLOR_ADDRESS = $ff80000
 
     const ubyte MAX_JOBS = 32               ; the jobs of one list: wider things take several

@@ -96,7 +96,7 @@ it with `m65 -F -r game.prg` over the serial adapter.
 | `$1fe0-$1fff` | the virtual registers `cx16.r0` to `cx16.r15` |
 | `$c000-$cfff` | free RAM, as long as the program does not map the ROM there |
 | Banks 4 and 5 | 128 KB of chip RAM that only BASIC's graphics use: for characters, screens, sprites and samples (section 4) |
-| Bank 1 | `$12000-$1f6ff` is free; the DOS has the first 8 KB, and the colour RAM shows through at `$1f800` |
+| Bank 1 | `$12000-$1f6ff` is free; the DOS has the first 8 KB, and the colour RAM shows through at `$1f800`.  `mega65_fb` keeps its cells at `$1a000-$1afff`, which leaves `$12000-$19fff` in one piece: room for a network stack mapped in at `$12000` |
 | Attic RAM | 8 MB at `$8000000` |
 
 ## 3. Rules
@@ -527,8 +527,9 @@ edges: a sprite half off the screen is drawn half.  A character of text is
 the font's eight bytes from the ROM made into a sprite of 8 by 8; the
 pixels around its strokes stay as they are, and `number` clears a box
 behind itself so that it can be written again in place.  The cells are in
-bank 1 from `$12000`, where BASIC has its variables: they are gone when the
-program ends.
+bank 1 from `$1a000`, where BASIC has its variables: they are gone when the
+program ends.  (`$12000-$19fff` below them is left free, room for a
+network stack mapped in at `$12000`.)
 
 **run**: boxes on and off character boundaries, a pixel, sprites with and
 without the transparent value from a sheet in the attic RAM, each read back
