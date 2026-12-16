@@ -58,6 +58,7 @@ starts there.
 | `rp6502_vga` | the video: canvas, terminal, characters, tiles, bitmaps, sprites (section 7) |
 | `rp6502_input` | keyboards, gamepads, the mouse and the tablet as they are (section 8) |
 | `rp6502_sound` | the sound generator, the OPL2 and sampled sound (section 9) |
+| `rp6502_music` | a song and effects from tables (section 9) |
 | `rp6502_xram` | the extended memory, files straight into it, the devices' extended registers (section 4) |
 | `rp6502_process` | the program's arguments, starting another ROM (section 5) |
 | `rp6502_time` | the clock (section 5) |
@@ -309,7 +310,63 @@ many bytes as fit in its 4096 and says how many, `pcm_waiting()`,
 `pcm_stop()`, `pcm_close()`.  8-bit samples are 0 to 255 with silence at
 128, as in a WAV file.
 
-## 10. Overlays
+**Music and effects: `rp6502_music`.**  A song and sound effects from
+tables, on the sound generator: up to six tracks of notes on channels 0 to
+5, and effects on channels 6 and 7.  The game calls `tick()` once in its
+loop.
+
+```
+%import rp6502_music
+
+ubyte[] song = [
+    2, 96,                                              ; tracks; a step is a tenth of a second
+    rp6502_sound.WAVE_SQUARE, 12, 6,    60, 2,  64, 2,  67, 4,  0, 2,   255,
+    rp6502_sound.WAVE_TRIANGLE, 15, 0,  36, 8,  43, 2,              255
+]
+ubyte[] zap = [ $00,$30,15,  $00,$24,12,  $00,$18,9,  0,0,255 ]
+
+rp6502_music.init($fe00)                ; the sound generator's 64 bytes of XRAM
+rp6502_music.play(&song, true)          ; true: over and over
+void rp6502_music.effect(0, &zap, 5)    ; channel 0 or 1, rank 5
+repeat {
+    ...
+    rp6502_music.tick()
+}
+```
+
+A track is a wave, a volume (1 to 15), how fast the volume falls while a
+note is held (0: it stays), and pairs of a note (60 is middle C, 0 a rest)
+and its steps, ended by 255.  An effect is frames of three bytes: the pitch
+in thirds of a hertz and the volume (plus 128 for noise), ended by a
+volume of 255.  A new effect takes a channel unless the one there has a
+higher rank.  The module's own comment has all of it.
+
+## 10. Making the data: `p8rpassets`
+
+`p8rpassets` (installed beside `p8c`; a Python script) turns PNG and WAV
+files into what the modules take:
+
+```
+p8rpassets bitmap title.png  -o title --bpp 4     # title.bin, title.pal
+p8rpassets tiles  arena.png  -o arena --bpp 4     # arena.tiles, arena.map, arena.pal
+p8rpassets sprite ship.png   -o ship  --size 16   # ship.spr, ship.pal
+p8rpassets sample shot.wav   -o shot.raw          # 8 bits, one channel
+```
+
+A transparent pixel becomes colour 0; the `.pal` file is the machine's
+palette (two bytes a colour, colour 0 transparent).  The data goes into the
+ROM with `-asset` (section 6): at an address, and the machine has it in
+XRAM before the program starts, which costs the program nothing:
+
+```
+p8c -target rp6502 -asset '$10000=arena.map' -asset '$10100=arena.tiles' \
+    -asset '$10400=arena.pal' game.p8
+
+rp6502_vga.tiles_config($ff00, 40, 30, $0000, $0400, $0100)
+void rp6502_vga.tiles(rp6502_vga.BPP4, $ff00, 0, 0, 0)
+```
+
+## 11. Overlays
 
 A program that is larger than the machine's 64 KB keeps part of its code
 in overlays (`%overlay 1` in a block, or a list at the top of the program:
@@ -328,7 +385,7 @@ time; a call into another one reads it in, about 5 ms for 2.8 KB at 8 MHz.
 overlay must not come between the arguments of a system call
 (`rp6502.push_...`) and `rp6502.api`: both use the RIA's stack.
 
-## 11. The system's calls themselves
+## 12. The system's calls themselves
 
 Everything above is made of `rp6502.api(operation)` and the RIA's stack,
 and so is whatever the library does not have yet:
@@ -347,13 +404,13 @@ machine's manual; `attr_get(id)` and `attr_set(id, value)` its attributes
 errno numbers are those of llvm-mos (`rp6502.ENOENT` is 2), which the
 program's start chooses.
 
-## 12. What there is not yet
+## 13. What there is not yet
 
 In the order planned:
 
 1. Drawing into a bitmap (points, lines, boxes, text), as the library's
    `graphics` on other machines.
-2. A player for music and effects; tools that make the data.
+2. The affine sprites of mode 4 (a transform for each).
 
 Floats: not on this target for now.
 
@@ -362,7 +419,7 @@ on a 6502 machine with ISO text, this one among them: upstream's routine
 reads them as PETSCII has them.  Write them in upper case until the
 target has a routine of its own.
 
-## 13. Tested
+## 14. Tested
 
 `make rp6502cmp` in the compiler's repository: the compiler's test programs
 built for this target and run in `rp6502-emu --headless` (version 0.45)
@@ -375,7 +432,9 @@ picture was looked at once and is compared by its check sum since.  The
 input devices and the sound have programs that a script of the emulator
 works (`tests/rp6502/input`, `tests/rp6502/sound`): it presses keys and
 gamepad buttons, moves the mouse and the pointer, and looks at the sound
-generators' registers.  The sound itself has not been listened to.
+generators' registers.  The sound itself has not been listened to.  The
+music player is stepped a frame at a time with the registers printed; the
+asset tool's pictures were built into a ROM and looked at once.
 
 On the machine itself (an RP6502 with current firmware, 2026-12-15): a
 program that prints a line and ends was loaded from the USB drive as p8c
