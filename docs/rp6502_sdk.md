@@ -456,11 +456,9 @@ come in one piece and are taken out), and know that a peer which sends
 those very bytes last and then waits would be taken for gone.  There is no
 UDP, and a name is looked up by the machine when it dials.
 
-**Not tried on a machine.**  The emulator has no network, so all that is
-tested is that the module says so there.  It was written from the
-firmware's sources.  `tests/rp6502/hw/nettest.p8` in the compiler's
-repository is a program for the machine: it fetches a web server's front
-page and prints it.
+**Tested on a machine,** not in the emulator, which has no network (the
+module says so there).  `tests/rp6502/hw/nettest.p8` in the compiler's
+repository fetches a web server's front page and prints it.
 
 ## 13. The system's calls themselves
 
@@ -510,11 +508,19 @@ turn.  The
 input devices and the sound have programs that a script of the emulator
 works (`tests/rp6502/input`, `tests/rp6502/sound`): it presses keys and
 gamepad buttons, moves the mouse and the pointer, and looks at the sound
-generators' registers.  The sound itself has not been listened to.  The
+generators' registers.  The
 music player is stepped a frame at a time with the registers printed; the
 asset tool's pictures were built into a ROM and looked at once.
 
-On the machine itself (an RP6502 with current firmware, 2026-12-15): a
-program that prints a line and ends was loaded from the USB drive as p8c
-wrote it; the line was right and the machine was back in its monitor.  The
-rest (files, XRAM, arguments, the clock) is not tried there yet.
+On the machine itself (an RP6502 with Wi-Fi and current firmware,
+2026-12-16): `tests/rp6502/hw/hwtest.p8`, loaded from the USB drive as p8c
+wrote it, passed all of its 35 checks.  It judges by itself the clock
+(and 120 frames against the clock's seconds), the random numbers, files
+and directories, the extended memory (a byte in every page among it) and
+the network: a connection to a web server, its answer, the server's
+closing, two connections at once.  A person answered for the rest: the
+`graphics` module's picture and the text screen after it, a note of the
+sound generator, one of the OPL2 and two seconds of sampled sound, each
+heard, and the space bar seen held and let go.  Not tried there: tiles and
+sprites, the mouse, gamepads and the tablet, EXEC, overlays, assets in
+XRAM, the music player.
