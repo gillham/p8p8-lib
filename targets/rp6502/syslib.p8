@@ -12,19 +12,18 @@ cbm {
             and #rp6502.RX_OK
             beq -               ; busy wait for a byte (keypress)
             lda rp6502.ria_rx   ; return byte from RX_FIFO
-            clc                 ; clear carry when returning character
+            cmp #10             ; (the end of a line that is piped in: Return, as a keyboard sends it)
+            bne +
+            lda #13
++           clc                 ; clear carry when returning character
             rts
         }}
     }
-    ; Writes a character to the console, waiting until it takes one.  Prog8's newline
-    ; is 13 in this encoding and the console's is 10 (it puts the carriage return in
-    ; front itself), so 13 goes out as 10.
+    ; Writes a character to the console, waiting until it takes one.  (A newline is 10
+    ; on this target, "\n" in a string: the console puts the carriage return in front.)
     asmsub CHROUT(ubyte character @ A) {
         %asm {{
-            cmp  #13
-            bne  +
-            lda  #10
-+           pha
+            pha
 -           bit  rp6502.ria_ready
             bpl  -
             pla
@@ -40,7 +39,10 @@ cbm {
             and #rp6502.RX_OK
             beq +
             lda rp6502.ria_rx   ; return byte from RX_FIFO
-            clc                 ; clear carry when returning character
+            cmp #10
+            bne _key
+            lda #13
+_key        clc                 ; clear carry when returning character
             rts
 +           sec                 ; set carry when no character returned
             lda #0              ; return zero if no key / character
@@ -80,6 +82,213 @@ rp6502 {
     &ubyte ria_x        = $fff6     ; Kernel register X.
     &ubyte ria_rts      = $fff7     ; Always $60.
     &uword ria_sreg     = $fff8     ; & $fff9 - 32 bit extension to AX called AXSREG
+
+    ; ---- the system's calls (the machine's manual, "API") ----
+    ; A call: its arguments but the last are pushed on the RIA's stack (push_word,
+    ; push_string ...), the last one goes into ria_a (and ria_x, ria_sreg for more than a
+    ; byte), and api() with the operation's number starts it and waits for its end.
+    ; What it gives is a word, negative when it failed: then ria_errno says why.
+    const ubyte OP_DROP_XSTACK = $00
+    const ubyte OP_XREG = $01
+    const ubyte OP_ARGV = $08
+    const ubyte OP_EXEC = $09
+    const ubyte OP_ATTR_GET = $0a
+    const ubyte OP_ATTR_SET = $0b
+    const ubyte OP_ISATTY = $11
+    const ubyte OP_DUP = $12
+    const ubyte OP_DUP2 = $13
+    const ubyte OP_OPEN = $14
+    const ubyte OP_CLOSE = $15
+    const ubyte OP_READ_XSTACK = $16
+    const ubyte OP_READ_XRAM = $17
+    const ubyte OP_WRITE_XSTACK = $18
+    const ubyte OP_WRITE_XRAM = $19
+    const ubyte OP_REMOVE = $1b
+    const ubyte OP_RENAME = $1c
+    const ubyte OP_LSEEK = $1d              ; (the one with SEEK_SET 0, SEEK_CUR 1, SEEK_END 2)
+    const ubyte OP_SYNCFS = $1e
+    const ubyte OP_STAT = $1f
+    const ubyte OP_OPENDIR = $20
+    const ubyte OP_READDIR = $21
+    const ubyte OP_CLOSEDIR = $22
+    const ubyte OP_TELLDIR = $23
+    const ubyte OP_SEEKDIR = $24
+    const ubyte OP_REWINDDIR = $25
+    const ubyte OP_CHMOD = $26
+    const ubyte OP_UTIME = $27
+    const ubyte OP_MKDIR = $28
+    const ubyte OP_CHDIR = $29
+    const ubyte OP_GETCWD = $2b
+    const ubyte OP_SETLABEL = $2c
+    const ubyte OP_GETLABEL = $2d
+    const ubyte OP_GETFREE = $2e
+    const ubyte OP_RLN_LASTKEY = $30
+    const ubyte OP_RLN_PEEK = $31
+    const ubyte OP_RLN_POKE = $32
+    const ubyte OP_GMTIME = $3a
+    const ubyte OP_LOCALTIME = $3b
+    const ubyte OP_MKTIME = $3c
+    const ubyte OP_STRFTIME = $3d
+    const ubyte OP_TIME_SET = $3e
+    const ubyte OP_TIME_GET = $3f
+    const ubyte OP_EXIT = $ff
+
+    ; the machine's attributes (attr_get, attr_set)
+    const ubyte ATTR_ERRNO_OPT = $00
+    const ubyte ATTR_PHI2_KHZ = $01
+    const ubyte ATTR_CODE_PAGE = $02
+    const ubyte ATTR_RLN_LENGTH = $03
+    const ubyte ATTR_LRAND = $04
+    const ubyte ATTR_BEL = $05
+    const ubyte ATTR_LAUNCHER = $06
+    const ubyte ATTR_EXIT_CODE = $07
+    const ubyte ATTR_SIGINT = $08
+
+    ; ria_errno after a call that failed (the numbers that the program's start chooses:
+    ; those of llvm-mos, which are the usual ones)
+    const ubyte ENOENT = 2
+    const ubyte EINTR = 4
+    const ubyte EIO = 5
+    const ubyte ENOEXEC = 8
+    const ubyte EBADF = 9
+    const ubyte EAGAIN = 11
+    const ubyte ENOMEM = 12
+    const ubyte EACCES = 13
+    const ubyte EBUSY = 16
+    const ubyte EEXIST = 17
+    const ubyte ENODEV = 19
+    const ubyte EINVAL = 22
+    const ubyte EMFILE = 24
+    const ubyte ENOSPC = 28
+    const ubyte ESPIPE = 29
+    const ubyte ERANGE = 34
+    const ubyte ENOSYS = 38
+
+    asmsub api(ubyte operation @A) -> word @AY {
+        ; -- start the operation and wait until it is done.  Its result: negative for
+        ;    a failure (the flags say so as well: bmi).
+        %asm {{
+            sta  ria_op
+            jsr  ria_return
+            phx
+            ply
+            rts
+        }}
+    }
+
+    asmsub drop() {
+        ; -- throw away what a call left on the stack
+        %asm {{
+            stz  ria_op
+            rts
+        }}
+    }
+
+    asmsub push_word(uword value @AY) {
+        ; -- a word argument (high byte first, as every value)
+        %asm {{
+            sty  ria_xstack
+            sta  ria_xstack
+            rts
+        }}
+    }
+
+    asmsub push_string(str text @AY) clobbers(A, Y) {
+        ; -- a string argument: its characters from the last to the first, so that it
+        ;    is on the stack as it is in memory.  The end of the stack ends it: for a
+        ;    string that is pushed on top of other things, push_stringz.
+        %asm {{
+            sta  P8ZP_SCRATCH_W1
+            sty  P8ZP_SCRATCH_W1+1
+            ldy  #0
+-           lda  (P8ZP_SCRATCH_W1),y
+            beq  +
+            iny
+            bne  -
++           cpy  #0
+            beq  +
+-           dey
+            lda  (P8ZP_SCRATCH_W1),y
+            sta  ria_xstack
+            cpy  #0
+            bne  -
++           rts
+        }}
+    }
+
+    asmsub push_stringz(str text @AY) clobbers(A, Y) {
+        ; -- a string argument with its end
+        %asm {{
+            stz  ria_xstack
+            jmp  push_string
+        }}
+    }
+
+    asmsub push_bytes(uword source @AY, uword count @R0) clobbers(A, Y) {
+        ; -- count bytes of memory, from the last to the first (512 fit on the stack)
+        %asm {{
+            clc
+            adc  cx16.r0L
+            sta  P8ZP_SCRATCH_W1
+            tya
+            adc  cx16.r0H
+            sta  P8ZP_SCRATCH_W1+1
+-           lda  cx16.r0L
+            ora  cx16.r0H
+            beq  +
+            lda  P8ZP_SCRATCH_W1
+            bne  _low
+            dec  P8ZP_SCRATCH_W1+1
+_low        dec  P8ZP_SCRATCH_W1
+            lda  (P8ZP_SCRATCH_W1)
+            sta  ria_xstack
+            lda  cx16.r0L
+            bne  _count
+            dec  cx16.r0H
+_count      dec  cx16.r0L
+            bra  -
++           rts
+        }}
+    }
+
+    asmsub pull_bytes(uword target @AY, uword count @R0) clobbers(A, Y) {
+        ; -- count bytes off the stack into memory
+        %asm {{
+            sta  P8ZP_SCRATCH_W1
+            sty  P8ZP_SCRATCH_W1+1
+-           lda  cx16.r0L
+            ora  cx16.r0H
+            beq  +
+            lda  ria_xstack
+            sta  (P8ZP_SCRATCH_W1)
+            inc  P8ZP_SCRATCH_W1
+            bne  _same
+            inc  P8ZP_SCRATCH_W1+1
+_same       lda  cx16.r0L
+            bne  _count
+            dec  cx16.r0H
+_count      dec  cx16.r0L
+            bra  -
++           rts
+        }}
+    }
+
+    sub attr_get(ubyte id) -> long {
+        ; -- one of the machine's attributes (ATTR_...): 0 to $7fffffff
+        ria_a = id
+        uword low = api(OP_ATTR_GET) as uword
+        return mklong2(ria_sreg, low)
+    }
+
+    sub attr_set(ubyte id, long value) -> bool {
+        ; -- sets one; false when the machine does not take the value
+        ria_xstack = msb(msw(value))
+        ria_xstack = lsb(msw(value))
+        ria_xstack = msb(lsw(value))
+        ria_xstack = lsb(lsw(value))
+        ria_a = id
+        return api(OP_ATTR_SET) >= 0
+    }
 
     ; 6502 standard vectors.
     &uword  NMI_VEC         = $FFFA     ; 6502 nmi vector
@@ -184,17 +393,12 @@ sys {
         }}
     }
 
-    uword entropy_state
-
     sub entropy() -> uword {
         ; -- 16 bits to seed a random generator with (math.rndseed).  Every call gives
-        ;    another number.  From: nothing that this machine has: the numbers are the same at every start.
+        ;    another number.  From: the machine's own random number generator (its
+        ;    attribute LRAND), which is a true one on the Picocomputer.
         ;    (Not in upstream's library: p8p8's own.)
-        entropy_state += $9e37
-        entropy_state ^= entropy_state << 7
-        entropy_state ^= entropy_state >> 9
-        entropy_state ^= entropy_state << 8
-        return entropy_state
+        return lsw(rp6502.attr_get(rp6502.ATTR_LRAND))
     }
 
     sub wait(uword jiffies) {
@@ -509,9 +713,15 @@ p8_sys_startup {
             sei
             cld
             clc
-            ; TODO reset screen mode etc etc?
             clv
-            ; TODO what about IRQ handler?
+            ; the numbers that ria_errno has after a failed call: an assembly program
+            ; chooses them itself (attribute 0: 2 for those of llvm-mos, the usual ones)
+            lda  #2
+            sta  rp6502.ria_xstack
+            stz  rp6502.ria_a
+            lda  #rp6502.OP_ATTR_SET
+            sta  rp6502.ria_op
+            jsr  rp6502.ria_return
             cli
             rts
         }}
