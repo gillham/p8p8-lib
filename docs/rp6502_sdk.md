@@ -60,6 +60,7 @@ starts there.
 | `rp6502_input` | keyboards, gamepads, the mouse and the tablet as they are (section 8) |
 | `rp6502_sound` | the sound generator, the OPL2 and sampled sound (section 9) |
 | `rp6502_music` | a song and effects from tables (section 9) |
+| `rp6502_net` | TCP connections on a machine with Wi-Fi (section 12) |
 | `rp6502_xram` | the extended memory, files straight into it, the devices' extended registers (section 4) |
 | `rp6502_process` | the program's arguments, starting another ROM (section 5) |
 | `rp6502_time` | the clock (section 5) |
@@ -409,7 +410,59 @@ time; a call into another one reads it in, about 5 ms for 2.8 KB at 8 MHz.
 overlay must not come between the arguments of a system call
 (`rp6502.push_...`) and `rp6502.api`: both use the RIA's stack.
 
-## 12. The system's calls themselves
+## 12. The network: `rp6502_net`
+
+A Picocomputer whose RIA is a Pico 2 W has Wi-Fi.  What a program gets of
+it is TCP: up to four connections at a time, to a host by name or address,
+or waiting for a call on a port.  The data is the connection's own bytes;
+nothing is added or taken.
+
+```
+%import rp6502_net
+
+ubyte c = rp6502_net.connect("example.com", 80)     ; rp6502_net.NONE: it could not
+if c != rp6502_net.NONE {
+    void rp6502_net.send_all(c, "GET / HTTP/1.0\r\n\r\n", 18)
+    repeat {
+        uword got = rp6502_net.recv(c, &buffer, 200)    ; 0: nothing has come yet
+        ...
+        if got == 0 and not rp6502_net.connected(c)
+            break                                        ; the other side has closed
+    }
+    rp6502_net.close(c)
+}
+```
+
+| | |
+|---|---|
+| `available()` | is there a radio in the machine |
+| `connect(host, port)` | waits until the connection is there or has failed, up to 30 seconds: its number, or `NONE` (`last_error`: the system's errno, or 128 plus the modem's result: 3 no carrier, 4 error, 100 no answer in time) |
+| `send(c, buffer, count)`, `send_all(c, buffer, count)` | `send` gives how many bytes were taken and does not wait; `send_all` waits |
+| `recv(c, buffer, count)` | the bytes that have come, 0 when there are none now; does not wait |
+| `connected(c)` | false once the other side has closed and everything it sent has been read |
+| `listen(port)`, `accept(c)` | wait for a call on a port; `accept` says when someone has connected (it does not wait), and the connection is then one like any other |
+| `close(c)` | |
+
+**How it is done, and what follows from that.**  The machine has no sockets
+as such.  It has modems that dial a host in place of a telephone number
+(`AT:` opened as a file), and the module works one for each connection: set
+to plain TCP, without echo and without the `+++` escape, then `ATD` and the
+host.  The Wi-Fi itself is set up in the machine's monitor (`SET SSID`,
+`SET PASS`).  A modem cannot say apart from the data that the other side
+has closed: it puts the words `NO CARRIER` on a line of their own behind
+the last of the data, and the module takes them for the end when a read
+ends with them.  So read with a buffer of 16 bytes or more (the words then
+come in one piece and are taken out), and know that a peer which sends
+those very bytes last and then waits would be taken for gone.  There is no
+UDP, and a name is looked up by the machine when it dials.
+
+**Not tried on a machine.**  The emulator has no network, so all that is
+tested is that the module says so there.  It was written from the
+firmware's sources.  `tests/rp6502/hw/nettest.p8` in the compiler's
+repository is a program for the machine: it fetches a web server's front
+page and prints it.
+
+## 13. The system's calls themselves
 
 Everything above is made of `rp6502.api(operation)` and the RIA's stack,
 and so is whatever the library does not have yet:
@@ -428,12 +481,11 @@ machine's manual; `attr_get(id)` and `attr_set(id, value)` its attributes
 errno numbers are those of llvm-mos (`rp6502.ENOENT` is 2), which the
 program's start chooses.
 
-## 13. What there is not yet
+## 14. What there is not yet
 
 In the order planned:
 
 1. Text in a bitmap (`graphics.text`), and a font of the program's own.
-2. Networking (the RIA W).
 
 Floats: not on this target for now.
 
@@ -442,7 +494,7 @@ on a 6502 machine with ISO text, this one among them: upstream's routine
 reads them as PETSCII has them.  Write them in upper case until the
 target has a routine of its own.
 
-## 14. Tested
+## 15. Tested
 
 `make rp6502cmp` in the compiler's repository: the compiler's test programs
 built for this target and run in `rp6502-emu --headless` (version 0.45)
