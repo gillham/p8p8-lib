@@ -479,7 +479,9 @@ There is no UDP, and a name is looked up by the machine when it dials.
 **Tested on a machine,** not in the emulator, which has no network (the
 module says so there).  `tests/rp6502/hw/nettest.p8` in the compiler's
 repository fetches a web server's front page and prints it;
-`netlisten.p8` there waits for callers and sends back what they send.
+`netlisten.p8` there waits for callers and sends back what they send
+(three callers one after the other on the same listening connection, each
+sending at once: nothing lost, and each one's leaving seen).
 
 ## 13. The system's calls themselves
 
