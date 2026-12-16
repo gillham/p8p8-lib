@@ -225,5 +225,9 @@ target has a routine of its own.
 built for this target and run in `rp6502-emu --headless` (version 0.45)
 print what they print on the host and end with the same exit code; the
 files, the extended memory, the arguments, EXEC, the clock and the
-attributes have programs of their own there (`tests/rp6502/`).  Not tried
-on the machine itself yet.
+attributes have programs of their own there (`tests/rp6502/`).
+
+On the machine itself (an RP6502 with current firmware, 2026-12-15): a
+program that prints a line and ends was loaded from the USB drive as p8c
+wrote it; the line was right and the machine was back in its monitor.  The
+rest (files, XRAM, arguments, the clock) is not tried there yet.
