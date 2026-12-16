@@ -16,16 +16,19 @@ cbm {
             rts
         }}
     }
-    ; this will busy wait until it can transmit
-    ; TODO: better solution?
+    ; Writes a character to the console, waiting until it takes one.  Prog8's newline
+    ; is 13 in this encoding and the console's is 10 (it puts the carriage return in
+    ; front itself), so 13 goes out as 10.
     asmsub CHROUT(ubyte character @ A) {
         %asm {{
-            pha
-        -   lda $ffe0
-            and #$80
-            beq -
+            cmp  #13
+            bne  +
+            lda  #10
++           pha
+-           bit  rp6502.ria_ready
+            bpl  -
             pla
-            sta $ffe1
+            sta  rp6502.ria_tx
             rts
         }}
     }
@@ -195,15 +198,19 @@ sys {
     }
 
     sub wait(uword jiffies) {
-        ; --- wait approximately the given number of jiffies (1/60th seconds)
-        ;     TODO
+        ; --- wait approximately the given number of jiffies (1/60th seconds): that many
+        ;     steps of the RIA's frame counter.
+        repeat jiffies
+            waitvsync()
     }
 
     asmsub waitvsync() clobbers(A) {
-        ; --- busy wait till the next vsync has occurred (approximately), without depending on custom irq handling.
-        ;     TODO
+        ; --- wait till the next vsync has occurred: until the RIA's frame counter, which
+        ;     goes up every 1/60 second, has changed.  No interrupt is needed.
         %asm {{
-            nop
+            lda  rp6502.ria_vsync
+-           cmp  rp6502.ria_vsync
+            beq  -
             rts
         }}
     }
@@ -517,14 +524,16 @@ p8_sys_startup {
     }
 
     asmsub  cleanup_at_exit() {
-        ; executed when the main subroutine does rts
+        ; executed when the main subroutine does rts, and by sys.exit(): the program
+        ; ends with the system's EXIT call, its exit code what sys.exit() was given (0
+        ; when the main subroutine returned).  The call does not come back.
         %asm {{
-            lda  _exitcarry
-            lsr  a
             lda  _exitcode
-            ldx  _exitcodeX
-            ldy  _exitcodeY
-            rts
+            sta  rp6502.ria_a
+            stz  rp6502.ria_x
+            lda  #$ff               ; RIA_OP_EXIT
+            sta  rp6502.ria_op
+-           bra  -
 
             .section BSS
 _exitcarry  .byte ?
