@@ -55,6 +55,7 @@ starts there.
 | `sys.exit(n)` | ends the program with that exit code |
 | `sys.entropy()` | 16 bits of the machine's true random number generator, to seed `math.rndseed` with |
 | `diskio` | files and directories (section 3) |
+| `rp6502_vga` | the video: canvas, terminal, characters, tiles, bitmaps, sprites (section 7) |
 | `rp6502_xram` | the extended memory, files straight into it, the devices' extended registers (section 4) |
 | `rp6502_process` | the program's arguments, starting another ROM (section 5) |
 | `rp6502_time` | the clock (section 5) |
@@ -65,7 +66,10 @@ starts there.
 files have on this machine (the target file's `newline = lf`; on the
 Commodores it is 13).  A key that is read (`cbm.CHRIN`, `cbm.GETIN`,
 `txt.waitkey`, `txt.input_chars`) gives 13 for Return, also for the end of
-a line that is piped into the emulator.
+a line that is piped into the emulator.  What `txt` prints goes to the
+console as it is, with a carriage return in front of every line feed (the
+terminal needs it), so the output of `rp6502-emu --headless` has lines
+that end in CR LF.
 
 ## 3. Files: `diskio`
 
@@ -182,7 +186,64 @@ is memory that the machine fills before the program starts: `$10000` to
 `$1FFFF` is XRAM (tiles, a palette, a font, at no cost to the program),
 below `$FF00` the program's own memory.
 
-## 7. The system's calls themselves
+## 7. Video: `rp6502_vga`
+
+The machine's video is a canvas of one of six sizes with three planes on
+it, back to front.  Each plane has a fill mode (the terminal, characters,
+tiles or a bitmap) and sprites over it, each on a range of scanlines.
+What a mode draws is in XRAM, and so is a small structure that says where
+(its config): the program chooses the XRAM addresses of all of it.  The
+module is the manual's `xreg_vga_...` macros and structures.
+
+```
+%import rp6502_vga
+
+void rp6502_vga.canvas(rp6502_vga.CANVAS_320X240)       ; blank: nothing shows yet
+; a bitmap of 320 by 160, 4 bits a pixel, at XRAM $0000; its config at $ff00
+rp6502_xram.fill($0000, $11, 25600)
+rp6502_vga.bitmap_config($ff00, 320, 160, $0000, rp6502_vga.BUILTIN)
+void rp6502_vga.bitmap(rp6502_vga.BPP4, $ff00, 0, 0, 160)   ; plane 0, scanlines 0 to 159
+void rp6502_vga.terminal(0, 160, 240)                   ; the console's text below
+txt.print("\x0cYou are standing in an open field.\n")
+```
+
+A scanline range is its first line and one past its last; 0 for the last is
+the canvas's end.  A config, a sprite array and a palette start at an even
+XRAM address.  Every routine that programs the video is false when the
+machine refuses (a mode it has not, a terminal that is not a whole number
+of rows).
+
+| | |
+|---|---|
+| `canvas(kind)` | `CANVAS_320X240`, `_320X180`, `_320X200`, `_640X480`, `_640X360`, `_640X400`; `CANVAS_CONSOLE` is the terminal alone, as at the start |
+| `terminal(plane, begin, end)` | the console's text (mode 0): 40 columns of 8 by 8 on a canvas 320 wide, 80 of 8 by 16 on one 640 wide |
+| `chars_config(config, columns, rows, cells, palette, font)`, `chars(options, config, plane, begin, end)` | cells of text with their own colours (mode 1): `BPP1` (a cell is a glyph), `BPP4` (glyph, a byte of two colours), `BPP8` (glyph, foreground, background), `BPP16`; with `CHARS_8X16` |
+| `tiles_config(config, columns, rows, map, palette, images)`, `tiles(options, config, plane, begin, end)` | a map of up to 256 tiles (mode 2): `BPP1` to `BPP8`, with `TILES_16X16`, `TILES_HDOUBLE`, `TILES_VDOUBLE` |
+| `bitmap_config(config, width, height, pixels, palette)`, `bitmap(options, config, plane, begin, end)` | a bitmap (mode 3): `BPP1` to `BPP16`, with `BITMAP_HDOUBLE`, `BITMAP_VDOUBLE`, `BITMAP_REVERSE_BITS` |
+| `position(config, x, y)`, `wrap(config, across, down)` | where a fill mode's picture is on the canvas (scrolling: write it between frames), and whether it repeats |
+| `sprites(options, array, count, plane, begin, end)`, `sprite(array, n, x, y, image, palette)` | sprites of 1 to 8 bits a pixel (mode 5), one size for the array: `BPP4 \| SPRITES_16X16` |
+| `csprite(array, n, x, y, image, palette, width, height, attributes)` | with `SPRITES_CUSTOM`: each sprite its own size (4 to 64 in steps of 4), depth, `SPRITE_HFLIP`, `SPRITE_VFLIP`, `SPRITE_HDOUBLE`, `SPRITE_VDOUBLE` |
+| `sprites16(options, array, count, plane, begin, end)`, `sprite16(array, n, x, y, image, log_size)` | sprites of 16 bits a pixel (mode 4), square with a side of 2 to the power `log_size` |
+| `sprite_move(array, n, entry_size, x, y)` | move one (`SPRITE_SIZE`, `CSPRITE_SIZE`); off the canvas hides it |
+| `pointer(array)` | the tablet's pointer from the program's own shapes (mode 6) |
+| `color(red, green, blue)`, `palette_set(palette, n, colour)`, `ansi_cube(r, g, b)` | a colour of 16 bits; a colour into a palette in XRAM; a number of the built-in palette |
+
+**Colours.**  A colour is 16 bits: `color(r, g, b)` from 0 to 255 each, and
+0 is transparent.  With fewer bits a pixel, a pixel is a number in a
+palette: an array of colours in XRAM, or `BUILTIN` for the machine's own
+(black and white for one bit, else the 256 colours of ANSI, of which 0 is
+transparent).  The fill of plane 0 is at the back and shows every colour.
+
+**Pixels in a byte.**  The leftmost pixel is in the highest bits; each row
+of a bitmap, a tile or a sprite starts on a new byte.  A 320 by 240 bitmap
+fits XRAM with 4 bits a pixel, a 320 by 180 or 320 by 200 one with 8.
+
+**When to change things.**  Between frames: `sys.waitvsync()`, then write
+positions, sprites or pixels.  The affine sprites of mode 4 (a transform
+for each) have no routine yet: their entries are `ASPRITE_SIZE` bytes, as
+the manual has them.
+
+## 8. The system's calls themselves
 
 Everything above is made of `rp6502.api(operation)` and the RIA's stack,
 and so is whatever the library does not have yet:
@@ -201,12 +262,12 @@ machine's manual; `attr_get(id)` and `attr_set(id, value)` its attributes
 errno numbers are those of llvm-mos (`rp6502.ENOENT` is 2), which the
 program's start chooses.
 
-## 8. What there is not yet
+## 9. What there is not yet
 
 In the order planned:
 
-1. Video: the canvas and its modes (terminal, characters, tiles, bitmaps,
-   sprites), palettes.
+1. Drawing into a bitmap (points, lines, boxes, text), as the library's
+   `graphics` on other machines.
 2. Input (keyboard, mouse, gamepads) and sound (the PSG, the OPL2, sampled
    sound).
 3. Overlays, kept in the ROM file as named assets; a player for music and
@@ -219,13 +280,16 @@ on a 6502 machine with ISO text, this one among them: upstream's routine
 reads them as PETSCII has them.  Write them in upper case until the
 target has a routine of its own.
 
-## 9. Tested
+## 10. Tested
 
 `make rp6502cmp` in the compiler's repository: the compiler's test programs
 built for this target and run in `rp6502-emu --headless` (version 0.45)
 print what they print on the host and end with the same exit code; the
 files, the extended memory, the arguments, EXEC, the clock and the
-attributes have programs of their own there (`tests/rp6502/`).
+attributes have programs of their own there (`tests/rp6502/`).  The video
+has two (`tests/rp6502/gfx`): a bitmap over the terminal, and a scene of
+tiles, a bar of text and every kind of sprite on three planes; each
+picture was looked at once and is compared by its check sum since.
 
 On the machine itself (an RP6502 with current firmware, 2026-12-15): a
 program that prints a line and ends was loaded from the USB drive as p8c

@@ -19,11 +19,18 @@ cbm {
             rts
         }}
     }
-    ; Writes a character to the console, waiting until it takes one.  (A newline is 10
-    ; on this target, "\n" in a string: the console puts the carriage return in front.)
+    ; Writes a character to the console, waiting until it takes one.  A newline is 10
+    ; on this target ("\n" in a string), and what is written here goes to the terminal
+    ; as it is, which moves down a line for a 10 and no more: so a carriage return is
+    ; sent in front of it.
     asmsub CHROUT(ubyte character @ A) {
         %asm {{
-            pha
+            cmp  #10
+            bne  +
+            lda  #13
+            jsr  +
+            lda  #10
++           pha
 -           bit  rp6502.ria_ready
             bpl  -
             pla

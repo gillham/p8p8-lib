@@ -216,4 +216,18 @@ _rest       ldx  cx16.r1L
         rp6502.ria_xstack = channel
         rp6502.ria_xstack = index
     }
+
+    ; More registers in one call: xreg_start, then xreg_add for each value from the
+    ; index on, then xreg_go, which is false when the device refuses.
+    sub xreg_start(ubyte device, ubyte channel, ubyte index) {
+        head(device, channel, index)
+    }
+
+    sub xreg_add(uword value) {
+        rp6502.push_word(value)
+    }
+
+    sub xreg_go() -> bool {
+        return rp6502.api(rp6502.OP_XREG) >= 0
+    }
 }
