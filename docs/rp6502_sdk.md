@@ -309,7 +309,26 @@ many bytes as fit in its 4096 and says how many, `pcm_waiting()`,
 `pcm_stop()`, `pcm_close()`.  8-bit samples are 0 to 255 with silence at
 128, as in a WAV file.
 
-## 10. The system's calls themselves
+## 10. Overlays
+
+A program that is larger than the machine's 64 KB keeps part of its code
+in overlays (`%overlay 1` in a block, or a list at the top of the program:
+the compiler's `docs/OVERLAYS.md`).  Here each overlay is a file inside the
+program's own ROM file, which p8c puts there, so the program is still one
+file.  An overlay runs in the top 8 KB of memory ($df00 to $feff), one at a
+time; a call into another one reads it in, about 5 ms for 2.8 KB at 8 MHz.
+
+```
+%overlay 1, editor, main.load_file
+%overlay 2, main.help_screen
+```
+
+`-meminfo` says how full main memory and each overlay are, and `p8analyze`
+(with `-map`) which routine is best in which overlay.  A call into another
+overlay must not come between the arguments of a system call
+(`rp6502.push_...`) and `rp6502.api`: both use the RIA's stack.
+
+## 11. The system's calls themselves
 
 Everything above is made of `rp6502.api(operation)` and the RIA's stack,
 and so is whatever the library does not have yet:
@@ -328,14 +347,13 @@ machine's manual; `attr_get(id)` and `attr_set(id, value)` its attributes
 errno numbers are those of llvm-mos (`rp6502.ENOENT` is 2), which the
 program's start chooses.
 
-## 11. What there is not yet
+## 12. What there is not yet
 
 In the order planned:
 
 1. Drawing into a bitmap (points, lines, boxes, text), as the library's
    `graphics` on other machines.
-2. Overlays, kept in the ROM file as named assets; a player for music and
-   effects; tools that make the data.
+2. A player for music and effects; tools that make the data.
 
 Floats: not on this target for now.
 
@@ -344,7 +362,7 @@ on a 6502 machine with ISO text, this one among them: upstream's routine
 reads them as PETSCII has them.  Write them in upper case until the
 target has a routine of its own.
 
-## 12. Tested
+## 13. Tested
 
 `make rp6502cmp` in the compiler's repository: the compiler's test programs
 built for this target and run in `rp6502-emu --headless` (version 0.45)
