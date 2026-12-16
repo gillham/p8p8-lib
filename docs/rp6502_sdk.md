@@ -56,6 +56,8 @@ starts there.
 | `sys.entropy()` | 16 bits of the machine's true random number generator, to seed `math.rndseed` with |
 | `diskio` | files and directories (section 3) |
 | `rp6502_vga` | the video: canvas, terminal, characters, tiles, bitmaps, sprites (section 7) |
+| `rp6502_input` | keyboards, gamepads, the mouse and the tablet as they are (section 8) |
+| `rp6502_sound` | the sound generator, the OPL2 and sampled sound (section 9) |
 | `rp6502_xram` | the extended memory, files straight into it, the devices' extended registers (section 4) |
 | `rp6502_process` | the program's arguments, starting another ROM (section 5) |
 | `rp6502_time` | the clock (section 5) |
@@ -243,7 +245,71 @@ positions, sprites or pixels.  The affine sprites of mode 4 (a transform
 for each) have no routine yet: their entries are `ASPRITE_SIZE` bytes, as
 the manual has them.
 
-## 8. The system's calls themselves
+## 8. Input: `rp6502_input`
+
+The console gives the characters that keys type.  For a game there is the
+state of the devices themselves, which the machine keeps up to date in XRAM
+at addresses the program chooses:
+
+```
+%import rp6502_input
+
+void rp6502_input.keyboard_on($ff00)                ; 32 bytes of XRAM
+void rp6502_input.gamepads_on($ff20)                ; 40 bytes: four gamepads
+repeat {
+    sys.waitvsync()
+    if rp6502_input.key(rp6502_input.KEY_SPACE) ...             ; down now
+    if rp6502_input.gamepad(0) {                                ; the first one is connected
+        if rp6502_input.pad_dpad & rp6502_input.DPAD_LEFT != 0 ...
+        if rp6502_input.pad_btn0 & rp6502_input.BTN0_A != 0 ...
+    }
+}
+```
+
+| | |
+|---|---|
+| `keyboard_on(address)`, `key(code)`, `any_key()`, `caps_lock()`, `num_lock()`, `scroll_lock()`, `keys_read(buffer)` | the keyboard: a bit for each key.  A `KEY_...` number says where a key is, not what is printed on it (USB's numbers: `KEY_W`, `KEY_A`, `KEY_S`, `KEY_D` are the same four keys on every layout); `KEY_SHIFT_LEFT`, `KEY_CONTROL_LEFT` ... are keys like the others |
+| `gamepads_on(address)`, `gamepad(n)` | a gamepad into `pad_dpad` (`DPAD_...`, and `PAD_CONNECTED`, `PAD_HAS_STICKS`, `PAD_TYPE_...`), `pad_sticks` (the sticks as directions: `LSTICK_...`, `RSTICK_...`), `pad_btn0` (`BTN0_A`, `_B`, `_X`, `_Y`, `_L1`, `_R1` ...), `pad_btn1` (`BTN1_START`, `_SELECT`, `_L2` ...), `pad_lx`, `pad_ly`, `pad_rx`, `pad_ry` (-128 to 127), `pad_l2`, `pad_r2` (0 to 255) |
+| `mouse_on(address)`, `mouse()` | how far the mouse moved since the last call: `mouse_dx`, `mouse_dy`, `mouse_dwheel`, `mouse_dpan`, and `mouse_buttons` (`MOUSE_LEFT` ...).  It counts in bytes: call it every frame |
+| `tablet_on(address)`, `tablet()`, `tablet_cursor(shape)` | a pointer on the canvas, which a mouse, a pen or a finger moves: `tablet_x`, `tablet_y` in pixels, `tablet_flags` (`TABLET_LEFT` ..., `TABLET_HOVER`); the machine draws it (`CURSOR_ARROW`, `CURSOR_HAND` ..., `CURSOR_OFF`) |
+
+The mouse is for movement itself (turning a view); the tablet for pointing
+at things.  To see a key go down or come up, keep the last reading and
+compare.
+
+## 9. Sound: `rp6502_sound`
+
+```
+%import rp6502_sound
+
+void rp6502_sound.psg_on($fe00)                                 ; 64 bytes of XRAM
+rp6502_sound.psg_voice(0, rp6502_sound.WAVE_SQUARE, 128, 0)     ; channel, wave, duty, pan
+rp6502_sound.psg_envelope(0, 0, 2, 4, 8, 6)     ; attack level and rate, decay level and rate, release rate
+rp6502_sound.psg_note(0, 440)                   ; hertz: the note starts
+...
+rp6502_sound.psg_release(0)                     ; and fades out
+```
+
+**The sound generator** has eight channels, each a sine, square, sawtooth,
+triangle or noise wave (`WAVE_...`) with an envelope and a place between
+the speakers (pan -63 to 63).  A level is how much quieter than full (0
+full, 15 silent); a rate 0 (2 ms to rise, 6 ms to fall) to 15 (8 s, 24 s).
+`psg_note3` takes thirds of a hertz, which is what the generator has, for
+notes that are in tune; `psg_pitch3` changes the pitch of a note that
+plays.
+
+**The OPL2** is the FM chip of the AdLib cards, nine channels:
+`opl_on(address)` (256 bytes of XRAM), `opl(register, value)` with the
+registers as any guide to that chip has them, `opl_note(channel, fnum,
+octave)` and `opl_release`.  The machine paces the writes.
+
+**Sampled sound**: `pcm_open(rate, bits, channels)` (up to 48000 hertz, 8
+or 16 bits, 1 or 2 channels), `pcm_write(samples, count)`, which takes as
+many bytes as fit in its 4096 and says how many, `pcm_waiting()`,
+`pcm_stop()`, `pcm_close()`.  8-bit samples are 0 to 255 with silence at
+128, as in a WAV file.
+
+## 10. The system's calls themselves
 
 Everything above is made of `rp6502.api(operation)` and the RIA's stack,
 and so is whatever the library does not have yet:
@@ -262,15 +328,13 @@ machine's manual; `attr_get(id)` and `attr_set(id, value)` its attributes
 errno numbers are those of llvm-mos (`rp6502.ENOENT` is 2), which the
 program's start chooses.
 
-## 9. What there is not yet
+## 11. What there is not yet
 
 In the order planned:
 
 1. Drawing into a bitmap (points, lines, boxes, text), as the library's
    `graphics` on other machines.
-2. Input (keyboard, mouse, gamepads) and sound (the PSG, the OPL2, sampled
-   sound).
-3. Overlays, kept in the ROM file as named assets; a player for music and
+2. Overlays, kept in the ROM file as named assets; a player for music and
    effects; tools that make the data.
 
 Floats: not on this target for now.
@@ -280,7 +344,7 @@ on a 6502 machine with ISO text, this one among them: upstream's routine
 reads them as PETSCII has them.  Write them in upper case until the
 target has a routine of its own.
 
-## 10. Tested
+## 12. Tested
 
 `make rp6502cmp` in the compiler's repository: the compiler's test programs
 built for this target and run in `rp6502-emu --headless` (version 0.45)
@@ -289,7 +353,11 @@ files, the extended memory, the arguments, EXEC, the clock and the
 attributes have programs of their own there (`tests/rp6502/`).  The video
 has two (`tests/rp6502/gfx`): a bitmap over the terminal, and a scene of
 tiles, a bar of text and every kind of sprite on three planes; each
-picture was looked at once and is compared by its check sum since.
+picture was looked at once and is compared by its check sum since.  The
+input devices and the sound have programs that a script of the emulator
+works (`tests/rp6502/input`, `tests/rp6502/sound`): it presses keys and
+gamepad buttons, moves the mouse and the pointer, and looks at the sound
+generators' registers.  The sound itself has not been listened to.
 
 On the machine itself (an RP6502 with current firmware, 2026-12-15): a
 program that prints a line and ends was loaded from the USB drive as p8c
