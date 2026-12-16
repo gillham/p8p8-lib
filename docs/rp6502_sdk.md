@@ -299,6 +299,10 @@ repeat {
 | `mouse_on(address)`, `mouse()` | how far the mouse moved since the last call: `mouse_dx`, `mouse_dy`, `mouse_dwheel`, `mouse_dpan`, and `mouse_buttons` (`MOUSE_LEFT` ...).  It counts in bytes: call it every frame |
 | `tablet_on(address)`, `tablet()`, `tablet_cursor(shape)` | a pointer on the canvas, which a mouse, a pen or a finger moves: `tablet_x`, `tablet_y` in pixels, `tablet_flags` (`TABLET_LEFT` ..., `TABLET_HOVER`); the machine draws it (`CURSOR_ARROW`, `CURSOR_HAND` ..., `CURSOR_OFF`) |
 
+The buttons' names are places, as on an Xbox pad: `BTN0_A` is the lower
+one of the four, `BTN0_B` the right one.  A pad in the SNES's style, which
+prints A on the right one, gives `BTN0_B` for it (seen on the machine).
+
 The mouse is for movement itself (turning a view); the tablet for pointing
 at things.  To see a key go down or come up, keep the last reading and
 compare.
@@ -521,6 +525,11 @@ the network: a connection to a web server, its answer, the server's
 closing, two connections at once.  A person answered for the rest: the
 `graphics` module's picture and the text screen after it, a note of the
 sound generator, one of the OPL2 and two seconds of sampled sound, each
-heard, and the space bar seen held and let go.  Not tried there: tiles and
-sprites, the mouse, gamepads and the tablet, EXEC, overlays, assets in
-XRAM, the music player.
+heard, and the space bar seen held and let go.  `hwtest2.p8` the same
+day, with a mouse and a gamepad: the program starting itself again with
+arguments, files in the ROM (by name, into XRAM, into memory), two
+overlays called in turn, the music player's tune and an effect, the scene
+of tiles, text and sprites, the turned sprites, the mouse with its button
+and wheel, the machine's pointer and its shapes, a gamepad's button and
+its left.  Not tried there: a tablet or a pen, the sticks' other
+directions and the triggers.
