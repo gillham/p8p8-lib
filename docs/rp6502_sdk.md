@@ -452,17 +452,34 @@ as such.  It has modems that dial a host in place of a telephone number
 (`AT:` opened as a file), and the module works one for each connection: set
 to plain TCP, without echo and without the `+++` escape, then `ATD` and the
 host.  The Wi-Fi itself is set up in the machine's monitor (`SET SSID`,
-`SET PASS`).  A modem cannot say apart from the data that the other side
-has closed: it puts the words `NO CARRIER` on a line of their own behind
-the last of the data, and the module takes them for the end when a read
-ends with them.  So read with a buffer of 16 bytes or more (the words then
-come in one piece and are taken out), and know that a peer which sends
-those very bytes last and then waits would be taken for gone.  There is no
-UDP, and a name is looked up by the machine when it dials.
+`SET PASS`).
+
+Three things follow from the modems, each seen on the machine:
+
+- **The other side closing.**  A modem cannot say that apart from the
+  data.  It gives the words `NO CARRIER` on a line of their own, after the
+  last of the data and in a read of their own, and the module takes a read
+  that is exactly those 14 bytes for the end.  A peer that sends those very
+  bytes by themselves would be taken for gone.
+- **Listening.**  The machine drops what a caller sends before its call is
+  answered, so a connection that listens has the modem answer at the first
+  ring by itself (`S0=1`): a caller that sends at once loses nothing.  When
+  that caller has gone, the same connection listens on, and `accept` says
+  when the next one is there.  (The manual gives the command for the port
+  as `AT\L=23`; the firmware takes `AT\L23` and answers the other with
+  `ERROR`.)
+- **A program that is stopped from outside** (a BREAK, which a loader
+  sends before it loads the next program) leaves its modems open, and one
+  that listened goes on taking calls on its port: the next program's
+  `listen` on that port then does not get them.  `REBOOT` in the machine's
+  monitor clears them.  A program that ends by itself closes its modems.
+
+There is no UDP, and a name is looked up by the machine when it dials.
 
 **Tested on a machine,** not in the emulator, which has no network (the
 module says so there).  `tests/rp6502/hw/nettest.p8` in the compiler's
-repository fetches a web server's front page and prints it.
+repository fetches a web server's front page and prints it;
+`netlisten.p8` there waits for callers and sends back what they send.
 
 ## 13. The system's calls themselves
 

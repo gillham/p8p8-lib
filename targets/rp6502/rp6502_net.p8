@@ -21,12 +21,17 @@
 ; "ATDhost:port").  The Wi-Fi itself is set up in the machine's monitor (SET SSID, SET
 ; PASS).  The emulator has no network: there connect() gives NONE.
 ;
-; What a modem cannot say apart from the data: that the other side has closed.  It puts
-; the words NO CARRIER on a line of their own behind the last of the data, and this
-; module takes them for the end when a read ends with them.  A peer that sends those
-; very bytes last and then waits would be taken for gone; one that closes is seen
-; rightly.  Read with a buffer of 16 bytes or more, so that the words come in one piece
-; and are taken out of what recv() gives.
+; What a modem cannot say apart from the data: that the other side has closed.  It
+; gives the words NO CARRIER on a line of their own, after the last of the data and in
+; a read of their own, and this module takes a read that is exactly those 14 bytes for
+; the end.  A peer that sends those very bytes by themselves would be taken for gone.
+;
+; A connection that listens answers its calls by itself (the modem's S0=1), because the
+; machine drops what a caller sends before its call is answered.
+;
+; A program that is stopped from outside (a BREAK) leaves its modems open, and one that
+; listened goes on taking calls on its port until the machine is restarted (REBOOT in
+; its monitor).  A program that ends by itself closes them.
 
 %import syslib
 %import diskio
@@ -41,7 +46,9 @@ rp6502_net {
 
     ubyte[CONNECTIONS] files = [255, 255, 255, 255]     ; each connection's descriptor
     ubyte[CONNECTIONS] open_now             ; 1: connected, 0: not (closed by the other side, or never)
-    ubyte[CONNECTIONS] seen                 ; how much of the closing words the data has just ended with
+    ubyte[CONNECTIONS * 16] held            ; (for a recv() with a small buffer: what was read for it)
+    ubyte[CONNECTIONS] held_count
+    ubyte[CONNECTIONS] held_at
     ubyte last_error                        ; why the last connect() or listen() failed: the system's errno, or a result of the modem's
 
     const ubyte RESULT_NO_CARRIER = 3       ; (the modem's own numbers, in last_error from 128 on)
@@ -82,7 +89,10 @@ rp6502_net {
         ubyte c = modem()
         if c == NONE
             return NONE
-        uword at = put(put(&line, "AT\\L="), conv.str_uw(port))
+        ; S0=1: the modem answers a call at its first ring, before the caller's first
+        ; bytes can be lost.  (The port follows \L at once: the manual's "\L=" is an
+        ; error to the firmware.)
+        uword at = put(put(&line, "ATS0=1\\L"), conv.str_uw(port))
         at[0] = 13
         if not command(c, &line, (at - &line + 1) as ubyte) or result(c, 120) != 'O' {
             close(c)
@@ -91,17 +101,20 @@ rp6502_net {
         return c
     }
 
-    ; Has someone called on a connection that listens?  Then the call is taken, and the
-    ; connection is one like any other.  Does not wait.
+    ; Has someone called on a connection that listens?  The modem has answered by then,
+    ; and the connection is one like any other.  Does not wait.  When that caller has
+    ; gone (connected() is false), the same connection listens on: accept() again.
     sub accept(ubyte c) -> bool {
         if open_now[c] != 0
             return true
-        ; the modem says RING while a call waits
-        if result(c, 0) != 'R'
+        ; the modem says RING and then CONNECT, or CONNECT alone
+        ubyte said = result(c, 0)
+        if said == 'R'
+            said = result(c, 120)
+        if said != 'C'
             return false
-        if not command(c, "ATA\r", 4)
-            return false
-        return answered(c, 600)
+        open_now[c] = 1
+        return true
     }
 
     ; Hand it bytes: how many it took (it may take fewer than given: send_all waits).
@@ -149,35 +162,55 @@ rp6502_net {
     ; The bytes that have come, up to count: 0 when there are none now (connected()
     ; says whether more can come).  Does not wait.
     sub recv(ubyte c, uword buffer, uword count) -> uword {
-        if open_now[c] == 0 or count == 0
+        if count == 0
             return 0
-        uword got = diskio.read(files[c], buffer, count)
-        if got == 0
-            return 0
-        ; the modem's words for "the other side has closed", at the end of the data
-        uword k
-        ubyte progress = seen[c]
-        for k in 0 to got - 1 {
-            if buffer[k] == closing[progress]
-                progress++
-            else if buffer[k] == closing[0]
-                progress = 1
-            else
-                progress = 0
-            if progress == len(closing) {
-                if k == got - 1 {
+        uword got
+        if held_count[c] != 0 or (count < len(closing) and open_now[c] != 0) {
+            ; a buffer too small for the closing words in one piece: they, and the data,
+            ; are read into a place of the module's own and handed out from there
+            uword mine = &held + c * $0010
+            if held_count[c] == 0 {
+                got = diskio.read(files[c], mine, len(closing))
+                if got == 0
+                    return 0
+                if is_closing(mine, got) {
                     open_now[c] = 0
-                    seen[c] = 0
-                    ; (what of them is in this read is not data)
-                    if got >= len(closing)
-                        return got - len(closing)
                     return 0
                 }
-                progress = 0
+                held_count[c] = lsb(got)
+                held_at[c] = 0
             }
+            ubyte part = held_count[c] - held_at[c]
+            if count < part
+                part = lsb(count)
+            ubyte k
+            for k in 0 to part - 1
+                buffer[k] = mine[held_at[c] + k]
+            held_at[c] += part
+            if held_at[c] == held_count[c]
+                held_count[c] = 0
+            return part
         }
-        seen[c] = progress
+        if open_now[c] == 0
+            return 0
+        got = diskio.read(files[c], buffer, count)
+        if is_closing(buffer, got) {
+            open_now[c] = 0
+            return 0
+        }
         return got
+    }
+
+    ; is a read the modem's words for "the other side has closed", and nothing else?
+    sub is_closing(uword bytes, uword count) -> bool {
+        if count != len(closing)
+            return false
+        ubyte k
+        for k in 0 to len(closing) - 1 {
+            if bytes[k] != closing[k]
+                return false
+        }
+        return true
     }
 
     ; Is the connection still there?  (False once the other side has closed and
@@ -191,7 +224,7 @@ rp6502_net {
             diskio.close(files[c])          ; (the modem hangs up)
             files[c] = 255
             open_now[c] = 0
-            seen[c] = 0
+            held_count[c] = 0
         }
     }
 
@@ -211,7 +244,7 @@ rp6502_net {
                     return NONE
                 }
                 open_now[c] = 0
-                seen[c] = 0
+                held_count[c] = 0
                 if result(c, 120) != 'O' {
                     last_error = 128 + RESULT_ERROR
                     close(c)
