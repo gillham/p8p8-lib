@@ -22,6 +22,7 @@
 
 %import syslib
 %import rp6502_xram
+%import math
 
 rp6502_vga {
     %option no_symbol_prefixing, ignore_unused
@@ -211,6 +212,58 @@ rp6502_vga {
         rp6502_xram.poke16(at + 4, image)
         rp6502_xram.poke8(at + 6, log_size)
         rp6502_xram.poke8(at + 7, 0)
+    }
+
+    ; An entry of a 16-bit sprite array with transforms (SPRITES16_AFFINE; ASPRITE_SIZE
+    ; bytes): as sprite16, drawn as it is until asprite_turn or asprite_transform says
+    ; otherwise.  A sprite is drawn inside the square of its picture only: leave a
+    ; margin of transparent pixels around what is turned or made larger.
+    sub asprite(uword array, uword index, word x, word y, uword image, ubyte log_size) {
+        uword at = array + index * ASPRITE_SIZE
+        asprite_transform(array, index, 256, 0, 0, 0, 256, 0)
+        rp6502_xram.poke16(at + 12, x as uword)
+        rp6502_xram.poke16(at + 14, y as uword)
+        rp6502_xram.poke16(at + 16, image)
+        rp6502_xram.poke8(at + 18, log_size)
+        rp6502_xram.poke8(at + 19, 0)
+    }
+
+    sub asprite_move(uword array, uword index, word x, word y) {
+        uword at = array + index * ASPRITE_SIZE
+        rp6502_xram.poke16(at + 12, x as uword)
+        rp6502_xram.poke16(at + 14, y as uword)
+    }
+
+    ; The six numbers of a sprite's transform, each with 8 bits after the point (256 is
+    ; 1): for a pixel at x, y of the sprite's square the picture's pixel at
+    ; a00 * x + a01 * y + b0, a10 * x + a11 * y + b1 is drawn.
+    sub asprite_transform(uword array, uword index, word a00, word a01, word b0, word a10, word a11, word b1) {
+        uword at = array + index * ASPRITE_SIZE
+        rp6502_xram.poke16(at, a00 as uword)
+        rp6502_xram.poke16(at + 2, a01 as uword)
+        rp6502_xram.poke16(at + 4, b0 as uword)
+        rp6502_xram.poke16(at + 6, a10 as uword)
+        rp6502_xram.poke16(at + 8, a11 as uword)
+        rp6502_xram.poke16(at + 10, b1 as uword)
+    }
+
+    ; Turn a sprite about the middle of its picture and change its size: angle 0 to
+    ; 255 for a full turn, and how many pixels of the picture go to one of the screen,
+    ; with 8 bits after the point (256: as it is, 128: twice as large, 512: half).
+    sub asprite_turn(uword array, uword index, ubyte log_size, ubyte angle, uword step) {
+        long cosine = math.cos8(angle) as long
+        long sine = math.sin8(angle) as long
+        word a00 = lsw(cosine * step / 127) as word
+        word a01 = lsw(sine * step / 127) as word
+        word a10 = -a01
+        word a11 = a00
+        ; (the middle stays where it is)
+        long half = 1
+        if log_size != 0
+            half = 1 << (log_size - 1)
+        word b0 = lsw((half << 8) - (a00 as long) * half - (a01 as long) * half) as word
+        word b1 = lsw((half << 8) - (a10 as long) * half - (a11 as long) * half) as word
+        asprite_transform(array, index, a00, a01, b0, a10, a11, b1)
     }
 
     ; Move a sprite: entry_size is SPRITE_SIZE or CSPRITE_SIZE.  (Off the canvas to

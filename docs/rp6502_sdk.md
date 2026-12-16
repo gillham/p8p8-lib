@@ -56,6 +56,7 @@ starts there.
 | `sys.entropy()` | 16 bits of the machine's true random number generator, to seed `math.rndseed` with |
 | `diskio` | files and directories (section 3) |
 | `rp6502_vga` | the video: canvas, terminal, characters, tiles, bitmaps, sprites (section 7) |
+| `graphics` | drawing into a bitmap of 320 by 240 in 16 colours: points, lines, rectangles, circles (section 7) |
 | `rp6502_input` | keyboards, gamepads, the mouse and the tablet as they are (section 8) |
 | `rp6502_sound` | the sound generator, the OPL2 and sampled sound (section 9) |
 | `rp6502_music` | a song and effects from tables (section 9) |
@@ -227,6 +228,7 @@ of rows).
 | `sprites(options, array, count, plane, begin, end)`, `sprite(array, n, x, y, image, palette)` | sprites of 1 to 8 bits a pixel (mode 5), one size for the array: `BPP4 \| SPRITES_16X16` |
 | `csprite(array, n, x, y, image, palette, width, height, attributes)` | with `SPRITES_CUSTOM`: each sprite its own size (4 to 64 in steps of 4), depth, `SPRITE_HFLIP`, `SPRITE_VFLIP`, `SPRITE_HDOUBLE`, `SPRITE_VDOUBLE` |
 | `sprites16(options, array, count, plane, begin, end)`, `sprite16(array, n, x, y, image, log_size)` | sprites of 16 bits a pixel (mode 4), square with a side of 2 to the power `log_size` |
+| `asprite(array, n, x, y, image, log_size)`, `asprite_turn(array, n, log_size, angle, step)`, `asprite_transform(...)`, `asprite_move` | with `SPRITES16_AFFINE`: 16-bit sprites that turn and change size.  `asprite_turn`: angle 0 to 255 for a full turn about the picture's middle, and `step` 256 for the picture's own size, 128 for twice, 512 for half |
 | `sprite_move(array, n, entry_size, x, y)` | move one (`SPRITE_SIZE`, `CSPRITE_SIZE`); off the canvas hides it |
 | `pointer(array)` | the tablet's pointer from the program's own shapes (mode 6) |
 | `color(red, green, blue)`, `palette_set(palette, n, colour)`, `ansi_cube(r, g, b)` | a colour of 16 bits; a colour into a palette in XRAM; a number of the built-in palette |
@@ -242,9 +244,31 @@ of a bitmap, a tile or a sprite starts on a new byte.  A 320 by 240 bitmap
 fits XRAM with 4 bits a pixel, a 320 by 180 or 320 by 200 one with 8.
 
 **When to change things.**  Between frames: `sys.waitvsync()`, then write
-positions, sprites or pixels.  The affine sprites of mode 4 (a transform
-for each) have no routine yet: their entries are `ASPRITE_SIZE` bytes, as
-the manual has them.
+positions, sprites or pixels.
+
+**A sprite that turns** is drawn inside the square of its picture only, so
+leave a margin of transparent pixels around what is turned or made larger.
+
+**Drawing: `graphics`.**  The library's drawing module, as on other
+machines, on a bitmap of 320 by 240 pixels in the machine's first sixteen
+colours:
+
+```
+%import graphics
+
+graphics.enable_bitmap_mode()
+graphics.clear_screen(15, 4)            ; draw in white on blue
+graphics.line(0, 0, 319, 239)
+graphics.colors(9, 0)                   ; the stroke's colour from here on
+graphics.disc(160, 120, 40)
+graphics.rect(10, 10, 100, 50)          ; fillrect, circle, horizontal_line, vertical_line, plot
+```
+
+It takes XRAM from `$0000` to `$95ff` and 14 bytes at `$9600`, on plane 0;
+the rest is the program's, so sprites and the console's text go over it
+(`rp6502_vga.sprites`, `rp6502_vga.terminal(1, 208, 240)`).  What is
+outside of the picture is not drawn.  There is no text in it yet: the
+terminal or a row of characters (mode 1) on another plane has the text.
 
 ## 8. Input: `rp6502_input`
 
@@ -408,9 +432,8 @@ program's start chooses.
 
 In the order planned:
 
-1. Drawing into a bitmap (points, lines, boxes, text), as the library's
-   `graphics` on other machines.
-2. The affine sprites of mode 4 (a transform for each).
+1. Text in a bitmap (`graphics.text`), and a font of the program's own.
+2. Networking (the RIA W).
 
 Floats: not on this target for now.
 
@@ -428,7 +451,10 @@ files, the extended memory, the arguments, EXEC, the clock and the
 attributes have programs of their own there (`tests/rp6502/`).  The video
 has two (`tests/rp6502/gfx`): a bitmap over the terminal, and a scene of
 tiles, a bar of text and every kind of sprite on three planes; each
-picture was looked at once and is compared by its check sum since.  The
+picture was looked at once and is compared by its check sum since; so are
+`graphics`' lines, rectangles and circles (with pixels read back for the
+edges and for rows that begin and end on odd pixels) and the sprites that
+turn.  The
 input devices and the sound have programs that a script of the emulator
 works (`tests/rp6502/input`, `tests/rp6502/sound`): it presses keys and
 gamepad buttons, moves the mouse and the pointer, and looks at the sound
