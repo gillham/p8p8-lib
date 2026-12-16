@@ -122,6 +122,23 @@ void rp6502_xram.save("shot.bin", $8000, 4096)
 void rp6502_xram.xreg1(0, 0, 0, $ff00)      ; an extended register: device, channel, index, value
 ```
 
+**XRAM is also far memory.**  An address from `$10000` to `$1FFFF` is XRAM
+to the compiler, so a variable can live there and an address be used as
+anywhere else:
+
+```
+&ubyte lives = $10010               ; a byte in XRAM, at its address $0010
+&uword score = $10020
+&ubyte[16] row = $10040
+lives--
+score += 100
+row[i] = 7
+@($10100) = 42                      ; peek, poke, peekw, pokew, and long variables as addresses
+```
+
+The generated code sets portal 0 for each byte it reads or writes: right
+everywhere, and slower than the routines above for blocks.
+
 `xreg1`, `xreg2` and `xreg3` set one, two or three registers from the index
 on, and are false when the device refuses the value: they are what the
 manual's `xreg_...` macros are in C.  Portal 1 is left to the program.  An
@@ -150,7 +167,22 @@ if rp6502_time.now() {              ; local time; now_utc() for UTC
 long seconds = rp6502_time.seconds()    ; since 1970-01-01 00:00 UTC
 ```
 
-## 6. The system's calls themselves
+## 6. Files in the ROM
+
+```
+p8c -target rp6502 -asset help=readme.txt -asset level1=level1.bin \
+    -asset '$10000=tiles.bin' game.p8
+```
+
+`-asset name=file` puts a file into `game.rp6502` under a name: the program
+opens it as `ROM:name` (`diskio.f_open("ROM:level1")`, `diskio.load`,
+`rp6502_xram.load`), and so the game is one file.  The name `help` is the
+text that the machine's monitor shows for the ROM.  `-asset address=file`
+is memory that the machine fills before the program starts: `$10000` to
+`$1FFFF` is XRAM (tiles, a palette, a font, at no cost to the program),
+below `$FF00` the program's own memory.
+
+## 7. The system's calls themselves
 
 Everything above is made of `rp6502.api(operation)` and the RIA's stack,
 and so is whatever the library does not have yet:
@@ -169,17 +201,15 @@ machine's manual; `attr_get(id)` and `attr_set(id, value)` its attributes
 errno numbers are those of llvm-mos (`rp6502.ENOENT` is 2), which the
 program's start chooses.
 
-## 7. What there is not yet
+## 8. What there is not yet
 
 In the order planned:
 
-1. XRAM as p8p8's far memory (`@($10200)`); files inside the ROM (named
-   assets) from a build option.
-2. Video: the canvas and its modes (terminal, characters, tiles, bitmaps,
+1. Video: the canvas and its modes (terminal, characters, tiles, bitmaps,
    sprites), palettes.
-3. Input (keyboard, mouse, gamepads) and sound (the PSG, the OPL2, sampled
+2. Input (keyboard, mouse, gamepads) and sound (the PSG, the OPL2, sampled
    sound).
-4. Overlays, kept in the ROM file as named assets; a player for music and
+3. Overlays, kept in the ROM file as named assets; a player for music and
    effects; tools that make the data.
 
 Floats: not on this target for now.
@@ -189,7 +219,7 @@ on a 6502 machine with ISO text, this one among them: upstream's routine
 reads them as PETSCII has them.  Write them in upper case until the
 target has a routine of its own.
 
-## 8. Tested
+## 9. Tested
 
 `make rp6502cmp` in the compiler's repository: the compiler's test programs
 built for this target and run in `rp6502-emu --headless` (version 0.45)
