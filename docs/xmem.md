@@ -49,7 +49,8 @@ reset has come in between (a number in main memory that is made anew at
 every start, and compared).
 
 A library reserves what it needs under a name of its own (start it with the
-library's name: `uilib_save`).  Names are up to 12 characters.  A region
+library's name: `uilib_save`).  Names are up to 12 characters; a longer one is cut to 12, so two that
+start alike would be one region.  A region
 starts at a multiple of 256 bytes and its size is rounded up to one.
 
 ## The routines
@@ -124,7 +125,7 @@ and its libraries ask `xmem` for those too:
 ```
 void xmem.init()
 long cells = xmem.reserve("screen", 80 * 30 * 2)
-long config = xmem.reserve("screen.config", 16)
+long config = xmem.reserve("screen.conf", 16)
 rp6502_vga.chars_config(lsw(config), 80, 30, lsw(cells), rp6502_vga.BUILTIN, rp6502_vga.BUILTIN)
 ```
 
@@ -447,3 +448,31 @@ of 128 KB to 16 MB and without one, on the C64 and the C128; a second
 in one REU with the area at 0 and at $080000; the REU's image read on the
 host.  Not tried on a real REU or a C64 Ultimate yet, and no program of the
 time has been run against a 16 MB REU with a catalog in it.
+
+## The catalog's layout
+
+For a tool that reads the catalog without this module (`tools/reucat.py`,
+a control program on another machine).  It is version 1, and it stays: a
+change that moves anything gets another version number in the header, so
+a reader checks that byte.
+
+The catalog is at the start of the area (on the Picocomputer: XRAM `$0000`,
+or `xdev.start`).  All numbers have their low byte first.
+
+| At | |
+|---|---|
+| `$10` | the header, 16 bytes: `P8XM`, the version (1), the area's 64 KB bank, two bytes of 0, the floor (4), two of 0, a checksum (2) |
+| `$40 + 32 * n` | entry n, 32 bytes.  126 entries where the catalog is `$1000` bytes; 14 on the Picocomputer.  Entry 0 is the program's overlays |
+
+| In an entry | |
+|---|---|
+| 0 | the name, 12 bytes, filled up with 0 |
+| 12 | the region's address in the memory, 4 bytes (on the Picocomputer the far address: `$00`, the high byte of the XRAM address, `$01`, `$00`) |
+| 16 | its size, 4 bytes |
+| 20 | the bytes in use, 4 bytes (`set_used`) |
+| 24 | the id, 2 bytes (`set_used`) |
+| 26 | the kind: 0 free, 1 scratch, 2 kept, 3 the overlays |
+| 27 | three bytes of 0 |
+| 30 | a checksum, 2 bytes: the sum of the 30 bytes before it, and `$a55a` |
+
+An address and a size are multiples of 256.
