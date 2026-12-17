@@ -17,6 +17,8 @@ xdev {
 
     const bool ALWAYS = true            ; every C128 has bank 1
     const bool MAPPED = false
+    const bool OVERLAYS = true          ; overlays can be kept in it
+    const ubyte SLOTS = 126             ; the catalog is $1000 bytes: its head and 126 entries
 
     const uword BANK1_START = $0400
     const uword BANK1_PAGES = $f8       ; up to $fbff

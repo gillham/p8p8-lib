@@ -36,6 +36,11 @@ to the machine's USB drive and `load` it there, or give it to the emulator.
 The SDK's `rp6502.py` is not needed.  The program is loaded at `$0200` and
 starts there.
 
+Beside it p8c writes `hello.sym`: the program's names with their addresses,
+which the emulator's scripts take where a number goes (`peek main.score
+10`, `poke main.lives+1 3`).  A name is the one in the source with dots:
+`main.start` for a subroutine, `main.score` for a block's variable.
+
 - All of `$0000-$FEFF` is the program's.  The zero page from `$22` on is
   free for its variables in every `%zeropage` mode; the virtual registers
   `cx16.r0`-`r15` are at `$02-$21`.
@@ -62,6 +67,7 @@ starts there.
 | `rp6502_music` | a song and effects from tables (section 9) |
 | `rp6502_net` | TCP connections on a machine with Wi-Fi (section 12) |
 | `rp6502_xram` | the extended memory, files straight into it, the devices' extended registers (section 4) |
+| `xmem`, `xstream`, `xrects`, `xpages` | the extended memory by name, for a program and its libraries together (section 4, [xmem.md](xmem.md)) |
 | `rp6502_process` | the program's arguments, starting another ROM (section 5) |
 | `rp6502_time` | the clock (section 5) |
 | `rp6502.*` | the RIA's registers by name, the system's calls by number (`rp6502.api`), the machine's attributes (section 6) |
@@ -153,6 +159,21 @@ on, and are false when the device refuses the value: they are what the
 manual's `xreg_...` macros are in C.  Portal 1 is left to the program.  An
 interrupt routine that uses portal 0 has to put its address and step back.
 
+**Sharing it.**  Everything on this machine that is given an XRAM address
+(a mode's cells and config, a palette, a font, the keyboard's bits, a sound
+chip's registers) is the program's to place.  When a program is made of
+parts that each need some (a user interface library, an editor, a
+downloader), `%import xmem` gives it out by name instead of by agreed
+numbers, and keeps data for the next program:
+
+```
+void xmem.init()
+long cells = xmem.reserve("screen", 4800)       ; $10000-$1ffff: lsw(cells) is the XRAM address
+long text = xmem.keep("editor.text", 16384)     ; still there for the next program
+```
+
+See [xmem.md](xmem.md), "The Picocomputer 6502".
+
 ## 5. The program and the clock
 
 ```
@@ -240,6 +261,29 @@ palette: an array of colours in XRAM, or `BUILTIN` for the machine's own
 (black and white for one bit, else the 256 colours of ANSI, of which 0 is
 transparent).  The fill of plane 0 is at the back and shows every colour.
 
+**A black that covers.**  Only the value 0 is transparent.  In a palette
+of the program's own, `color(0, 0, 0)` is black that hides the plane
+below; in the built-in palette number 0 is the transparent one and 16
+(`ansi_cube(0, 0, 0)`) is the black that covers.  So a plane of characters
+over another takes 0 where the lower one should show and one of those two
+where it should not.
+
+**Characters (mode 1).**  A cell is a glyph and its colours: with `BPP4`
+one byte, the background in its high half and the foreground in its low
+half (`CHARS_BPP4_REVERSED`: the other way round); with `BPP8` the glyph,
+the foreground, the background.  A font of the program's own is 256 glyphs
+in XRAM **by rows, not by glyphs**: 256 bytes with every glyph's top row,
+then 256 with the second row, and so on (2,048 bytes, 4,096 with
+`CHARS_8X16`).  Row `r` of glyph `g` is at `font + r * 256 + g`, the
+leftmost pixel in the highest bit.  `font_glyph(font, glyph, rows, height)`
+puts one glyph there from its rows top to bottom, as fonts usually have
+them:
+
+```
+ubyte[] arrow = [%00011000, %00111100, %01111110, %11111111, %00011000, %00011000, %00011000, %00011000]
+rp6502_vga.font_glyph($2000, 1, &arrow, 8)      ; glyph 1 of the font at XRAM $2000
+```
+
 **Pixels in a byte.**  The leftmost pixel is in the highest bits; each row
 of a bitmap, a tile or a sprite starts on a new byte.  A 320 by 240 bitmap
 fits XRAM with 4 bits a pixel, a 320 by 180 or 320 by 200 one with 8.
@@ -324,6 +368,10 @@ rp6502_sound.psg_release(0)                     ; and fades out
 triangle or noise wave (`WAVE_...`) with an envelope and a place between
 the speakers (pan -63 to 63).  A level is how much quieter than full (0
 full, 15 silent); a rate 0 (2 ms to rise, 6 ms to fall) to 15 (8 s, 24 s).
+`psg_volume(channel, level)` changes how loud a held note is (the
+envelope's decay level alone; at once, as long as it is not louder than
+the attack level).  There are eight channels and no more; the OPL2 has
+nine.
 `psg_note3` takes thirds of a hertz, which is what the generator has, for
 notes that are in tune; `psg_pitch3` changes the pitch of a note that
 plays.
@@ -506,7 +554,7 @@ program's start chooses.
 
 In the order planned:
 
-1. Text in a bitmap (`graphics.text`), and a font of the program's own.
+1. Text in a bitmap (`graphics.text`).
 
 Floats: not on this target for now.
 

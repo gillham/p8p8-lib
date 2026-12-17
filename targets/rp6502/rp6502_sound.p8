@@ -36,6 +36,7 @@ rp6502_sound {
     uword psg_at = $ffff
     ubyte[8] psg_wave           ; each channel's wave and release rate, pan and gate:
     ubyte[8] psg_pan            ; kept here, since the two share a byte each with something else
+    ubyte[8] psg_decay          ; ... and the decay level and rate
 
     ; The generator's 64 bytes at an address in XRAM (8 for a channel).  All channels
     ; silent.
@@ -46,6 +47,7 @@ rp6502_sound {
         for k in 0 to 7 {
             psg_wave[k] = 0
             psg_pan[k] = 0
+            psg_decay[k] = 0
         }
         return rp6502_xram.xreg1(0, 1, 0, address)
     }
@@ -68,12 +70,22 @@ rp6502_sound {
 
     ; A channel's volume over a note: it rises to the attack level, falls to the decay
     ; level and stays there while the note is held, then falls to silence.
+    ; A level is 0 for the loudest to 15 for silence; a rate is 0 for the fastest to 15.
     sub psg_envelope(ubyte channel, ubyte attack_level, ubyte attack_rate, ubyte decay_level, ubyte decay_rate, ubyte release_rate) {
         uword at = psg_at + channel * $0008
         psg_wave[channel] = (psg_wave[channel] & $f0) | (release_rate & 15)
         rp6502_xram.poke8(at + 3, (attack_level << 4) | (attack_rate & 15))
-        rp6502_xram.poke8(at + 4, (decay_level << 4) | (decay_rate & 15))
+        psg_decay[channel] = (decay_level << 4) | (decay_rate & 15)
+        rp6502_xram.poke8(at + 4, psg_decay[channel])
         rp6502_xram.poke8(at + 5, psg_wave[channel])
+    }
+
+    ; How loud a channel's note is while it is held (0 the loudest to 15 silence): the
+    ; envelope's decay level alone.  A note that is held changes at once, as long as
+    ; the level is not louder than the attack level.
+    sub psg_volume(ubyte channel, ubyte level) {
+        psg_decay[channel] = (level << 4) | (psg_decay[channel] & 15)
+        rp6502_xram.poke8(psg_at + channel * $0008 + 4, psg_decay[channel])
     }
 
     ; Start a note of that many hertz (up to 21845) on a channel; a note that still

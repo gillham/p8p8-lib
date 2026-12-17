@@ -17,6 +17,8 @@ xdev {
 
     const bool ALWAYS = false           ; not on every board
     const bool MAPPED = false           ; copied, never seen in place
+    const bool OVERLAYS = true          ; overlays can be kept in it
+    const ubyte SLOTS = 126             ; the catalog is $1000 bytes: its head and 126 entries
 
     const ubyte OVERLAY_BANKS = 2       ; (of 64 KB: address 0 of xmem is $8020000)
 

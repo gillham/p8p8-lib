@@ -87,6 +87,9 @@ no.
 ## Other machines
 
 `%import xmem`, `xstream`, `xrects` and `xpages` work for every target.
+A device says how large its catalog is (`xdev.SLOTS`, 126 entries where it
+has `$1000` bytes) and whether overlays can be in its memory
+(`xdev.OVERLAYS`).
 
 | Machine | Behind `xmem` | |
 |---|---|---|
@@ -94,6 +97,7 @@ no.
 | C128 | the REU when there is one, else RAM bank 1 (62 KB) | copied; `ALWAYS` true |
 | Commander X16 | the banked RAM | used in place or copied; `ALWAYS` true |
 | MEGA65 | the attic RAM | copied by DMA; `ALWAYS` false (some boards have none) |
+| Picocomputer 6502 | XRAM, 64 KB | copied; `ALWAYS` true; an address is the far address |
 | every other | nothing yet | `AVAILABLE` false |
 
 **The C128.**  With an REU everything is as on the C64.  Without one, `xmem`
@@ -111,6 +115,42 @@ controller.  A program's overlays are its first 128 KB, so address 0 of
 reaches (8 MB on a MEGA65 and in xmega65: 8,064 KB for `xmem`).  A board
 without attic RAM (the Nexys boards) has no extended memory: `init()` is
 false there.  Tried in xmega65 only.
+
+**The Picocomputer 6502.**  XRAM is the extended memory, all 64 KB of it
+by default, and on this machine it is also where the video, the keyboard's
+bits and the sound chips have what the program gives them.  So a program
+and its libraries ask `xmem` for those too:
+
+```
+void xmem.init()
+long cells = xmem.reserve("screen", 80 * 30 * 2)
+long config = xmem.reserve("screen.config", 16)
+rp6502_vga.chars_config(lsw(config), 80, 30, lsw(cells), rp6502_vga.BUILTIN, rp6502_vga.BUILTIN)
+```
+
+An address is the one the compiler has for XRAM as far memory, `$10000` to
+`$1ffff`: `@(cells + 5)` is that byte, and the low word (`lsw`) is the
+address that `rp6502_xram` and the machine's devices take.  A region
+starts at a multiple of 256, which is even, as a config and a palette must
+be.  What is different here:
+
+- The catalog is 512 bytes (not 4 KB) at the start of the area, with room
+  for 13 names; 65,024 bytes are left.
+- `xdev.start`, set before `xmem.init()`, moves the area's start up and
+  leaves the XRAM below it alone: `xdev.start = $9700` for a program that
+  uses the `graphics` module, whose bitmap and config are at `$0000` to
+  `$960d`.  Programs that share kept regions use the same start.
+- A program's overlays are files in its ROM file and take nothing of XRAM:
+  `xmem.OVERLAYS` is false.
+- XRAM is not cleared when another program is loaded or started
+  (`rp6502_process.exec`), so a kept region is found by the next program.
+  It is gone when the machine is switched off, and the emulator starts
+  with XRAM filled at random, which is no catalog.
+- A program that does not use `xmem` writes where it likes.  Kept data is
+  safe among programs that ask.
+
+The copies go through the machine's portal 0 (`rp6502.ria_addr0`), so a
+program that uses that portal itself sets it again after a copy.
 
 **The Commander X16.**  An address of `xmem` counts through the RAM banks,
 8 KB each, from the first bank that is not an overlay's: bank 1 in a

@@ -8,7 +8,7 @@
 ; The compiler's overlays have their place in the same accounts, and nothing here is
 ; ever put where they or a kept region are.
 ;
-;       area + $0000    the catalog, $1000 bytes
+;       area + $0000    the catalog, $1000 bytes (smaller where the device says so)
 ;       behind it       the program's overlays, where they are in this memory
 ;       behind them     scratch regions, upwards
 ;       the end         kept regions, downwards
@@ -32,7 +32,7 @@ xmem {
     ; in any case.  A library can make that its reason to keep its own things there too
     ; (const bool USE_XMEM = xmem.OVERLAYS), and take nothing of xmem into a program
     ; that does without.
-    const bool OVERLAYS = p8c_build.OVERLAYS
+    const bool OVERLAYS = p8c_build.OVERLAYS and xdev.OVERLAYS
 
     ; This machine always has the memory (the X16's banked RAM), so using it makes no
     ; program need more than it did.  With the REU it is false.
@@ -47,7 +47,7 @@ xmem {
     const ubyte KEPT = 2
     const ubyte THE_OVERLAYS = 3        ; (entry 0)
 
-    const ubyte SLOTS = 126
+    const ubyte SLOTS = xdev.SLOTS      ; (126 where the catalog has its $1000 bytes)
     const uword HEADER_AT = $0010       ; (not at the bank's first bytes: programs that look
                                         ; for an REU by writing to each bank write there)
     const uword ENTRIES_AT = $0040

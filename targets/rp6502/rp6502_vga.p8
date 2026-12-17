@@ -122,6 +122,14 @@ rp6502_vga {
     ; Cells of text with their own colours (mode 1).  options: BPP1 (a cell is a glyph),
     ; BPP4 or CHARS_BPP4_REVERSED (glyph, colours), BPP8 (glyph, foreground, background),
     ; BPP16 (glyph, a free byte, two colours), with CHARS_8X16 for the tall font.
+    ;
+    ; The colour byte of a BPP4 cell has the background in its high half and the
+    ; foreground in its low half; with CHARS_BPP4_REVERSED it is the other way round.
+    ;
+    ; A font of the program's own is in XRAM by rows, not by glyphs: 256 bytes with
+    ; every glyph's top row, then 256 with the second, and so on (8 times 256 bytes,
+    ; 16 times with CHARS_8X16).  Row r of glyph g is at font + r * 256 + g, its
+    ; leftmost pixel in the highest bit.  font_glyph puts one glyph there.
     sub chars(ubyte options, uword config, ubyte plane, uword begin, uword end) -> bool {
         return fill_mode(1, options, config, plane, begin, end)
     }
@@ -129,6 +137,17 @@ rp6502_vga {
     sub chars_config(uword config, uword columns, uword rows, uword cells, uword palette, uword font) {
         common(config, columns, rows, cells, palette)
         rp6502_xram.poke16(config + 14, font)
+    }
+
+    ; One glyph into a font in XRAM, from its rows top to bottom as a font usually has
+    ; them (height: 8, or 16 for the tall font).
+    sub font_glyph(uword font, ubyte glyph, uword rows, ubyte height) {
+        uword at = font + glyph
+        ubyte row
+        for row in 0 to height - 1 {
+            rp6502_xram.poke8(at, rows[row])
+            at += 256
+        }
     }
 
     ; A map of tiles (mode 2).  options: BPP1 to BPP8, with TILES_16X16, TILES_HDOUBLE,

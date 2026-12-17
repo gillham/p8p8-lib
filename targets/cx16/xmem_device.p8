@@ -19,6 +19,8 @@ xdev {
 
     const bool ALWAYS = true            ; every X16 has banked RAM
     const bool MAPPED = true            ; a bank can be used where it is
+    const bool OVERLAYS = true          ; overlays can be kept in it
+    const ubyte SLOTS = 126             ; the catalog is $1000 bytes: its head and 126 entries
 
     const uword WINDOW = $a000
     const uword BANK_SIZE = $2000

@@ -9,6 +9,8 @@ xdev {
 
     const bool ALWAYS = false           ; an REU is plugged in or it is not
     const bool MAPPED = false           ; it is copied from and to, never seen in place
+    const bool OVERLAYS = true          ; overlays can be kept in it
+    const ubyte SLOTS = 126             ; the catalog is $1000 bytes: its head and 126 entries
 
     sub detect() -> bool {
         return reu.detect() != 0

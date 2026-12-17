@@ -66,7 +66,7 @@ library, and what to look for when something goes wrong.
 - [docs/jiffydos.md](docs/jiffydos.md): the zero page locations that JiffyDOS keeps between its commands, and how a `%zeropage basicsafe` program for the C64 or the VIC-20 puts them back
 - [docs/keyboard.md](docs/keyboard.md): the keyboard scanner: keys as events with the modifiers of the moment, which key apart from what it types, the keyboard's state (`keyboard`; the C64, the VIC-20, the C128 and the Commander X16)
 - [docs/reu.md](docs/reu.md): the RAM Expansion Unit of the C64 and the C128 (`reu`)
-- [docs/xmem.md](docs/xmem.md): extended memory (the REU, the C128's second bank, the X16's banked RAM, the MEGA65's attic RAM) by name, for a program and its libraries together (`xmem`), with a stream, a stack of rectangles and a cache of pages on top
+- [docs/xmem.md](docs/xmem.md): extended memory (the REU, the C128's second bank, the X16's banked RAM, the MEGA65's attic RAM, the Picocomputer's XRAM) by name, for a program and its libraries together (`xmem`), with a stream, a stack of rectangles and a cache of pages on top
 - [docs/rp6502_sdk.md](docs/rp6502_sdk.md): the Picocomputer 6502 (`rp6502`): what the target has so far and what is to be added
 - [docs/mega65_sdk.md](docs/mega65_sdk.md): the MEGA65 (`mega65`): what the target has, the machine by its registers, and what is to be added
 
