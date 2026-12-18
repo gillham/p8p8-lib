@@ -39,7 +39,9 @@ starts there.
 Beside it p8c writes `hello.sym`: the program's names with their addresses,
 which the emulator's scripts take where a number goes (`peek main.score
 10`, `poke main.lives+1 3`).  A name is the one in the source with dots:
-`main.start` for a subroutine, `main.score` for a block's variable.
+`main.start` for a subroutine, `main.score` for a block's variable.  A
+subroutine's variable is `main.start.count`.  Variables in the zero page
+are in the file like the others.
 
 - All of `$0000-$FEFF` is the program's.  The zero page from `$22` on is
   free for its variables in every `%zeropage` mode; the virtual registers
