@@ -127,8 +127,8 @@ asmsub  clear_screencolors (ubyte color @ A) clobbers(Y)  {
 	; ---- clear the character screen colors with the given color (leaves characters).
 	;      (assumes color matrix is at the default address)
 	%asm {{
-                tay
                 and  #%00001111
+                tay
                 lda  plus4.color_table,y
 		ldy  #250
 -		sta  cbm.Colors+250*0-1,y
@@ -366,6 +366,7 @@ asmsub  setclr  (ubyte col @X, ubyte row @Y, ubyte color @A) clobbers(A, Y)  {
 		bcc  +
 		inc  _mod+2
 +		pla
+                and  #%00001111
                 tay
 		lda  plus4.color_table,y
 _mod		sta  $ffff		; modified

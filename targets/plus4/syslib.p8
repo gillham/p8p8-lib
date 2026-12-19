@@ -11,7 +11,7 @@ cbm {
         &ubyte  TIME_LO         = $a5       ;    .. lo byte. Updated by IRQ every 1/60 sec
         &ubyte  STATUS          = $90       ; kernal status variable for I/O
         &ubyte  STKEY           = $91       ; various keyboard statuses (updated by IRQ)
-        &ubyte  SFDX            = $cb       ; current key pressed (matrix value) (updated by IRQ)
+        &ubyte  SFDX            = $c6       ; current key pressed (matrix value) (updated by IRQ)
         &ubyte  SHFLAG          = $0543     ; various modifier key status (updated by IRQ)
 
         &ubyte  COLOR           = $053B     ; cursor color
@@ -28,8 +28,7 @@ cbm {
         ; $0313 is unused.
         &uword  CINV            = $0314     ; IRQ vector (in ram)
         &uword  CBINV           = $0316     ; BRK vector (in ram)
-        ; TODO: find.
-        &uword  NMINV           = $0318     ; NMI vector (in ram)
+        ; (no NMINV: the Plus/4 has no NMI, and $0318 is IOPEN)
 
         &uword  IOPEN           = $0318
         &uword  ICLOSE          = $031a
@@ -260,24 +259,23 @@ plus4 {
 ; ---- end of TED 7360 registers ----
 
 asmsub banks(ubyte banks @A) {
-    ; -- set the memory bank configuration
-    ;    TODO: figure out banking configuration?
+    ; -- what is read from $8000-$ffff: 1 = the ROMs (as at startup), 0 = the RAM below them.
+    ;    (The value is what getbanks() gives.  $01 is no bank register on this machine:
+    ;    it is the port of the serial bus and the cassette.)
+    ;    With the RAM there, the interrupt vector at $fffe is read from RAM too and the
+    ;    kernal cannot be called: disable interrupts, or have a handler of your own there.
     %asm {{
-        and  #%00000111
-        sta  P8ZP_SCRATCH_REG
-        sei
-        lda  $01
-        and  #%11111000
-        ora  P8ZP_SCRATCH_REG
-        sta  $01
-        cli
+        lsr  a
+        bcc  +
+        sta  plus4.SWITCHROM
+        rts
++       sta  plus4.SWITCHRAM
         rts
     }}
 }
 
 inline asmsub getbanks() -> ubyte @A {
-    ; -- get the current memory bank configuration
-    ;    TODO: get ROM banking configuration?
+    ; -- 1 when the ROMs are read from $8000-$ffff, 0 when the RAM is
     %asm {{
         lda  plus4.CHRGENCLKBANK
         and  #%00000001
@@ -319,7 +317,8 @@ inline asmsub getbanks() -> ubyte @A {
             pha
             lda  P8ZP_SCRATCH_W1
             pha
-            lda  $01        ; save old ram banks
+            lda  plus4.CHRGENCLKBANK    ; save what is read from $8000 up
+            and  #%00000001
             pha
             ; set target bank, restore A, Y and flags
             lda  P8ZP_SCRATCH_REG
@@ -491,8 +490,9 @@ asmsub  set_rasterirq(uword handler @AY, uword rasterpos @R0) clobbers(A) {
         lda  cx16.r0
         ldy  cx16.r0+1
 		jsr  sys.set_rasterline
- 		;lda  #%00000001
-		;sta  c64.IREQMASK   ; enable raster interrupt signals from vic
+		lda  plus4.TEDIER
+		ora  #%00000010
+		sta  plus4.TEDIER   ; the TED's raster interrupt (it is on already while the kernal's runs)
 
         lda  #<_raster_irq_handler
         sta  cbm.CINV
@@ -549,14 +549,16 @@ user_vector	.word ?
 
 asmsub  set_rasterline(uword line @AY) {
     ; -- only set a new raster line for the raster IRQ
+    ;    (The kernal's own interrupt routine sets the line again, to 204 and 161 in
+    ;    turn: a line set here stays while the handler returns false.)
     %asm {{
-        sta  c64.RASTER     ; set the raster line number where interrupt should occur
-        lda  c64.SCROLY
-        and  #%01111111
+        sta  plus4.RSTCMP   ; the low 8 bits of the line where the interrupt should occur
+        lda  plus4.TEDIER
+        and  #%11111110
         cpy  #0
         beq  +
-        ora  #%10000000
-+       sta  c64.SCROLY     ; clear most significant bit of raster position
+        ora  #%00000001
++       sta  plus4.TEDIER   ; bit 0 is the line's bit 8
         rts
     }}
 }
@@ -636,21 +638,18 @@ _loop       lda  P8ZP_SCRATCH_W1
         }}
     }
 
-    asmsub waitrasterline(uword line @AY) {
+    asmsub waitrasterline(uword line @AY) clobbers(Y) {
         ; -- CPU busy wait until the given raster line is reached
         %asm {{
-            cpy  #0
-            bne  _larger
--           cmp  plus4.RASTER
+            sty  P8ZP_SCRATCH_REG
+-           cmp  plus4.RSTL
             bne  -
-            bit  plus4.SCROLY
-            bmi  -
-            rts
-_larger
-            cmp  plus4.RASTER
-            bne  _larger
-            bit  plus4.SCROLY
-            bpl  _larger
+            tay
+            lda  plus4.RSTL8        ; (bit 0 is the line's bit 8)
+            eor  P8ZP_SCRATCH_REG
+            lsr  a
+            tya
+            bcs  -
             rts
         }}
     }
@@ -1216,10 +1215,6 @@ asmsub  cleanup_at_exit() {
         lda  #%00001000
         sta  $01                ; datasette motor off
         sta  plus4.SWITCHROM    ; make sure ROM is active
-        ldx  #<$fd00
-        ldy  #>$fd00
-        clc
-        jsr  cbm.MEMTOP         ; adjust MEMTOP down again
         jsr  cbm.CLRCHN		; reset i/o channels
         jsr  enable_runstop_and_charsetswitch
 ;        lda  #0
