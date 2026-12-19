@@ -5,7 +5,7 @@
 ; The matrix is read as the KERNAL reads it (a line of the port at $fd30 low, the TED's
 ; keyboard latch at $ff08 written and read), so a key's place, row * 8 + bit, is the
 ; KERNAL's own number for it, and the KERNAL's tables in the ROM say what it is: this
-; module has none of its own.  What is written to the latch chooses a joystick as well:
+; module has none of its own (with the ROMs switched out, a copy of them).  What is written to the latch chooses a joystick as well:
 ; the scanner writes $ff there, which is neither, so a joystick is not in the way (the
 ; KERNAL writes the keyboard's line there, and sees joystick 1 as keys).  Both SHIFT
 ; keys are one place of the matrix: a shift is the left one.
@@ -50,11 +50,21 @@ kdev {
     const ubyte COMMODORE = 61
     const ubyte STOP = 63
 
-    ; the KERNAL's tables, a byte for each place: plain, with shift, with C=, with CTRL
-    const uword TABLE_PLAIN = $e026
-    const uword TABLE_SHIFT = $e067
-    const uword TABLE_COMMODORE = $e0a8
-    const uword TABLE_CONTROL = $e0e9
+    ; the KERNAL's tables, a byte for each place: plain, with shift, with C=, with CTRL,
+    ; one after the other in the ROM.  A program that runs with the ROMs switched out
+    ; (the plus4ram target) has a copy of them, which hook() makes: key_of() and
+    ; typed_of() are for after keyboard.on() there.
+    const uword ROM_TABLES = $e026
+    const ubyte TABLE_SIZE = 65
+    %asm {{
+        .if p8_roms_out != 0
+            .section BSS
+key_tables  .fill  4*65
+            .send BSS
+        .else
+key_tables = $e026
+        .endif
+    }}
 
     ; The keyboard into `now`, a bit set for each key that is down.  True always: with
     ; no joystick chosen nothing but a key pulls a line.
@@ -91,7 +101,7 @@ kdev {
     ; which key: what it is without any modifier
     asmsub key_of(ubyte place @Y) -> ubyte @A {
         %asm {{
-            lda  p8c_TABLE_PLAIN,y
+            lda  key_tables,y
             rts
         }}
     }
@@ -102,19 +112,19 @@ kdev {
             tax
             and  #4
             beq  +
-            lda  p8c_TABLE_CONTROL,y
+            lda  key_tables+195,y
             jmp  _typed
 +           txa
             and  #2
             beq  +
-            lda  p8c_TABLE_COMMODORE,y
+            lda  key_tables+130,y
             jmp  _typed
 +           txa
             and  #9
             beq  +
-            lda  p8c_TABLE_SHIFT,y
+            lda  key_tables+65,y
             jmp  _typed
-+           lda  p8c_TABLE_PLAIN,y
++           lda  key_tables,y
 _typed      cmp  #$ff
             bne  +
             lda  #0
@@ -130,24 +140,53 @@ _typed      cmp  #$ff
     ; keys there).  The scan uses nothing of the program's, so nothing is put aside.
     asmsub hook() clobbers(A) {
         %asm {{
+            .if p8_roms_out != 0
+            ; the copy of the KERNAL's tables, read from the ROM a byte at a time
+            tya
+            pha
+            lda  #<p8c_ROM_TABLES
+            sta  P8ZP_SCRATCH_W1
+            lda  #>p8c_ROM_TABLES
+            sta  P8ZP_SCRATCH_W1+1
+            ldy  #0
+-           jsr  p8_rom_peek
+            sta  key_tables,y
+            iny
+            bne  -
+            inc  P8ZP_SCRATCH_W1+1
+-           jsr  p8_rom_peek
+            sta  key_tables+256,y
+            iny
+            cpy  #4*65-256
+            bne  -
+            pla
+            tay
+            .endif
             php
             sei
             lda  #<_interrupt
-            sta  cbm.CINV
+            sta  p8_cinv
             lda  #>_interrupt
-            sta  cbm.CINV+1
+            sta  p8_cinv+1
             plp
             rts
 _interrupt  bit  plus4.RSTCMP
             bvs  +
-            jmp  cbm.IRQDFRT
+            jmp  p8_irq_dfrt
 +           jsr  p8b_kcore.p8s_step
-            jsr  cbm.UDTIM
+            ; the KERNAL's clock as its own handler counts it (a PAL machine's counts
+            ; twice at every fifth frame), and its timers for the sound
+            .if p8_roms_out != 0
+            jsr  p8_rom_clock
+            .else
+            jsr  $cfbf
+            jsr  $cecd
+            .endif
             lda  #$a1
             sta  plus4.RSTCMP
             lda  #$02
             sta  plus4.TEDIRR
-            jmp  cbm.IRQDFEND
+            jmp  p8_irq_dfend
         }}
     }
 
@@ -156,9 +195,9 @@ _interrupt  bit  plus4.RSTCMP
             php
             sei
             lda  #<cbm.IRQDFRT
-            sta  cbm.CINV
+            sta  p8_cinv
             lda  #>cbm.IRQDFRT
-            sta  cbm.CINV+1
+            sta  p8_cinv+1
             plp
             rts
         }}

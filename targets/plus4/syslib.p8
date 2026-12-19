@@ -265,6 +265,8 @@ asmsub banks(ubyte banks @A) {
     ;    it is the port of the serial bus and the cassette.)
     ;    With the RAM there, the interrupt vector at $fffe is read from RAM too and the
     ;    kernal cannot be called: disable interrupts, or have a handler of your own there.
+    ;    On the plus4ram target the program runs with the RAM there, and only code
+    ;    below $8000 can select the ROMs (they come in over the code that is above).
     %asm {{
         lsr  a
         bcc  +
@@ -392,9 +394,9 @@ asmsub  set_irq(uword handler @AY) clobbers(A)  {
         sta  _vector
         sty  _vector+1
 		lda  #<_irq_handler
-		sta  cbm.CINV
+		sta  p8_cinv
 		lda  #>_irq_handler
-		sta  cbm.CINV+1
+		sta  p8_cinv+1
 		plp
 		rts
 _irq_handler
@@ -404,7 +406,7 @@ _irq_handler
         ; as the kernal does it.)
         bit  plus4.RSTCMP
         bvs  +
-        jmp  cbm.IRQDFRT
+        jmp  p8_irq_dfrt
 +       jsr  sys.save_prog8_internals
         cld
 
@@ -413,10 +415,10 @@ _irq_handler
 		jsr  sys.restore_prog8_internals
 		pla
 		beq  +                  ; skip default IRQ handler
-		jmp  cbm.IRQDFRT	; continue with normal kernal irq routine
+		jmp  p8_irq_dfrt	; continue with normal kernal irq routine
 +		lda  plus4.TEDIRR       ; read interrupt status register
 		sta  plus4.TEDIRR       ; write same value to clear active interrupts
-		jmp  cbm.IRQDFEND
+		jmp  p8_irq_dfend
 
 _run_custom
 		jmp  (_vector)
@@ -432,9 +434,9 @@ asmsub  restore_irq() clobbers(A) {
 	    php
 		sei
 		lda  #<cbm.IRQDFRT
-		sta  cbm.CINV
+		sta  p8_cinv
 		lda  #>cbm.IRQDFRT
-		sta  cbm.CINV+1
+		sta  p8_cinv+1
 		lda  #%00000010
 		sta  plus4.TEDIER 	; restore only raster irq
 		lda  #204
@@ -458,9 +460,9 @@ asmsub  set_rasterirq(uword handler @AY, uword rasterpos @R0) clobbers(A) {
 		sta  plus4.TEDIER   ; the TED's raster interrupt (it is on already while the kernal's runs)
 
         lda  #<_raster_irq_handler
-        sta  cbm.CINV
+        sta  p8_cinv
         lda  #>_raster_irq_handler
-        sta  cbm.CINV+1
+        sta  p8_cinv+1
         plp
         rts
 
@@ -478,17 +480,30 @@ _raster_irq_handler
         ; interrupt not acknowledged yet).  It ends with an rti and leaves its own line
         ; set: it gets an interrupt's frame on the stack that returns here, where the
         ; program's line is set again.
+        .if p8_roms_out != 0
+        ; (the ROMs are out: the kernal's rti goes to where the RAM is selected again,
+        ; and from there here)
+        lda  #>(_after-1)
+        pha
+        lda  #<(_after-1)
+        pha
+        lda  #>p8_rom_return
+        pha
+        lda  #<p8_rom_return
+        pha
+        .else
         lda  #>_after
         pha
         lda  #<_after
         pha
+        .endif
         php
         pha
         pha
         pha
         lda  #204
         sta  plus4.RSTCMP
-        jmp  cbm.IRQDFRT
+        jmp  p8_irq_dfrt
 _after
         lda  sys.set_rasterline.line
         ldy  sys.set_rasterline.line+1
@@ -496,7 +511,7 @@ _after
 _done
         lda  #$02
         sta  plus4.TEDIRR			; acknowledge raster irq
-        jmp  cbm.IRQDFEND
+        jmp  p8_irq_dfend
 
 _run_custom
 		jmp  (user_vector)
@@ -932,7 +947,8 @@ p8_sys_startup {
 asmsub  init_system()  {
     ; Called automatically by the loader program logic.
     ; The ROMs stay as BASIC has them (so a program ends below $8000: see memtop in
-    ; the target's file); the colours are the C64 target's, the uppercase charset is
+    ; the target's file; the plus4ram target has switched them out before this, and
+    ; its program goes on to $fd00); the colours are the C64 target's, the uppercase charset is
     ; chosen and the screen is cleared.
     %asm {{
         sei
@@ -970,7 +986,9 @@ asmsub  cleanup_at_exit() {
         sta  $00                ; kernal default data directions
         lda  #%00001000
         sta  $01                ; datasette motor off
+        .if p8_roms_out == 0
         sta  plus4.SWITCHROM    ; make sure ROM is active
+        .endif                  ; (plus4ram: p8ram_exit does, below $8000)
         jsr  cbm.CLRCHN		; reset i/o channels
         jsr  enable_runstop_and_charsetswitch
 ;        lda  #0
