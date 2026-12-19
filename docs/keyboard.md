@@ -1,7 +1,7 @@
 # The keyboard scanner (`keyboard`)
 
-For the C64, the VIC-20 (`vic20` and its three expanded kinds), the C128
-and the Commander X16; `%import keyboard` works for every target, and says
+For the C64, the VIC-20 (`vic20` and its three expanded kinds), the C128,
+the Plus/4 and the Commander X16; `%import keyboard` works for every target, and says
 so where there is no scanner yet (see "Other machines").  The C128 and the
 X16 differ in a few things: see their sections.
 
@@ -88,6 +88,11 @@ is an event like the first, with the modifiers of that moment.
 - **The joystick in port 1** of the C64, which is on the same lines: a
   scan during which it is moved counts for nothing.  On the VIC-20 the
   same goes for the joystick pushed right while a key of its line is down.
+  On the Plus/4 a joystick is not in the way: the scanner chooses neither
+  when it reads the keys.
+- **The Plus/4's two SHIFT keys** are one place of its matrix: a shift is
+  `keyboard.SHIFT_LEFT`.  Its places have `kdev.ESC`, `kdev.HELP`,
+  `kdev.F2` and the four cursor keys, and no `kdev.F5` or `kdev.F7`.
 - **STOP with RESTORE** is the machine's own and stays.  STOP alone is a
   key like the others (`key` 3).
 - Shift with C= does not change the character set while the scanner is on.
@@ -211,7 +216,10 @@ assembly had keys pressed in an emulator only (a letter, space held until
 it repeated, F1).  Not tried: the keyboard of a C64 that is not an
 Ultimate, and **any key on a VIC-20**: its scan is the C64's with the
 VIA's addresses and the places from its ROM, and no key was pressed on
-one, real or emulated.  (In VICE the positional keymap, `-keymap 1`, has the two
+one, real or emulated.  The same goes for **the Plus/4**: its scan reads
+the matrix as its KERNAL does and takes the places from its ROM; it was
+turned on and off in VICE with the clock going on, and no key was pressed.
+(In VICE the positional keymap, `-keymap 1`, has the two
 shift keys apart.)
 
 The C128's test turns it on and off in x128 with the scanner above `$4000`,

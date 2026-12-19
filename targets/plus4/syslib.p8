@@ -23,9 +23,10 @@ cbm {
         &uword  IQPLOP          = $0306
         &uword  IGONE           = $0308
         &uword  IEVAL           = $030a
-        ; TODO: IESCLK/IESCPR/IESCEX $030c-$0311
-        &uword  ITIME           = $0312     ; TODO: define
-        ; $0313 is unused.
+        &uword  IESCLK          = $030c
+        &uword  IESCPR          = $030e
+        &uword  IESCEX          = $0310
+        &uword  ITIME           = $0312     ; the kernal's interrupt goes here for the clock and the keyboard, once a frame
         &uword  CINV            = $0314     ; IRQ vector (in ram)
         &uword  CBINV           = $0316     ; BRK vector (in ram)
         ; (no NMINV: the Plus/4 has no NMI, and $0318 is IOPEN)
@@ -92,20 +93,20 @@ extsub $FFB4 = TALK(ubyte device @ A) clobbers(A)               ; command serial
 extsub $FFB7 = READST() -> ubyte @ A                            ; read I/O status word  (use CLEARST to reset it to 0)
 extsub $FFBA = SETLFS(ubyte logical @ A, ubyte device @ X, ubyte secondary @ Y)   ; set logical file parameters
 extsub $FFBD = SETNAM(ubyte namelen @ A, str filename @ XY)     ; set filename parameters
-extsub $FFC0 = OPEN() clobbers(X,Y) -> bool @Pc, ubyte @A      ; (via 794 ($31A)) open a logical file
-extsub $FFC3 = CLOSE(ubyte logical @ A) clobbers(A,X,Y)         ; (via 796 ($31C)) close a logical file
-extsub $FFC6 = CHKIN(ubyte logical @ X) clobbers(A,X) -> bool @Pc    ; (via 798 ($31E)) define an input channel
-extsub $FFC9 = CHKOUT(ubyte logical @ X) clobbers(A,X)          ; (via 800 ($320)) define an output channel
-extsub $FFCC = CLRCHN() clobbers(A,X)                           ; (via 802 ($322)) restore default devices
-extsub $FFCF = CHRIN() clobbers(X, Y) -> ubyte @ A   ; (via 804 ($324)) input a character (for keyboard, read a whole line from the screen) A=byte read.
-extsub $FFD2 = CHROUT(ubyte character @ A)                      ; (via 806 ($326)) output a character
-extsub $FFD5 = LOAD(ubyte verify @ A, uword address @ XY) -> bool @Pc, ubyte @ A, uword @ XY     ; (via 816 ($330)) load from device
-extsub $FFD8 = SAVE(ubyte zp_startaddr @ A, uword endaddr @ XY) -> bool @ Pc, ubyte @ A          ; (via 818 ($332)) save to a device
+extsub $FFC0 = OPEN() clobbers(X,Y) -> bool @Pc, ubyte @A      ; (via 792 ($318)) open a logical file
+extsub $FFC3 = CLOSE(ubyte logical @ A) clobbers(A,X,Y)         ; (via 794 ($31A)) close a logical file
+extsub $FFC6 = CHKIN(ubyte logical @ X) clobbers(A,X) -> bool @Pc    ; (via 796 ($31C)) define an input channel
+extsub $FFC9 = CHKOUT(ubyte logical @ X) clobbers(A,X)          ; (via 798 ($31E)) define an output channel
+extsub $FFCC = CLRCHN() clobbers(A,X)                           ; (via 800 ($320)) restore default devices
+extsub $FFCF = CHRIN() clobbers(X, Y) -> ubyte @ A   ; (via 802 ($322)) input a character (for keyboard, read a whole line from the screen) A=byte read.
+extsub $FFD2 = CHROUT(ubyte character @ A)                      ; (via 804 ($324)) output a character
+extsub $FFD5 = LOAD(ubyte verify @ A, uword address @ XY) -> bool @Pc, ubyte @ A, uword @ XY     ; (via 814 ($32E)) load from device
+extsub $FFD8 = SAVE(ubyte zp_startaddr @ A, uword endaddr @ XY) -> bool @ Pc, ubyte @ A          ; (via 816 ($330)) save to a device
 extsub $FFDB = SETTIM(ubyte low @ A, ubyte middle @ X, ubyte high @ Y)      ; set the software clock
 extsub $FFDE = RDTIM() -> ubyte @ A, ubyte @ X, ubyte @ Y       ; read the software clock (A=lo,X=mid,Y=high)
-extsub $FFE1 = STOP() clobbers(X) -> bool @ Pz, ubyte @ A       ; (via 808 ($328)) check the STOP key (and some others in A)     also see STOP2
-extsub $FFE4 = GETIN() clobbers(X,Y) -> bool @Pc, ubyte @ A     ; (via 810 ($32A)) get a character       also see GETIN2
-extsub $FFE7 = CLALL() clobbers(A,X)                            ; (via 812 ($32C)) close all files
+extsub $FFE1 = STOP() clobbers(X) -> bool @ Pz, ubyte @ A       ; (via 806 ($326)) check the STOP key (and some others in A)     also see STOP2
+extsub $FFE4 = GETIN() clobbers(X,Y) -> bool @Pc, ubyte @ A     ; (via 808 ($328)) get a character       also see GETIN2
+extsub $FFE7 = CLALL() clobbers(A,X)                            ; (via 810 ($32A)) close all files
 extsub $FFEA = UDTIM() clobbers(A,X)                            ; update the software clock
 extsub $FFED = SCREEN() -> ubyte @ X, ubyte @ Y                 ; get size of text screen into X (columns) and Y (rows)
 extsub $FFF0 = PLOT(ubyte col @ Y, ubyte row @ X, bool dir @ Pc) clobbers(A) -> ubyte @ Y, ubyte @ X       ; read/set position of cursor on screen (Y=column, X=row).  Also see txt.plot
@@ -187,10 +188,13 @@ asmsub kbdbuf_clear() {
 }
 
 plus4 {
-        ; Plus/4 color table.  Maps "standard" CBM colors
-        ; to the closest Plus/4 chroma + luma
-        ubyte [16] color_table = [$10, $71, $32, $63, $44, $35, $46, $77,
-                                  $48, $29, $5a, $6b, $5c, $6d, $2e, $5f]
+        ; Plus/4 color table.  For each of the C64's sixteen colours the TED's colour
+        ; (luminance in the high nibble, colour in the low one) that is nearest to it,
+        ; measured on VICE's palettes of the two machines.  txt.color, txt.setclr and
+        ; the others take a C64 colour number and look here; txt.setclr2 takes the
+        ; TED's own byte.
+        ubyte [16] color_table = [$10, $71, $32, $53, $44, $45, $36, $67,
+                                  $38, $29, $42, $31, $41, $65, $46, $51]
         ; plus4 I/O registers (...)
 
 ; ---- ACIA 6551A registers ----
@@ -349,6 +353,8 @@ _jmpfar_vec .word ?
     }
 }
 
+%import shared_sys_functions
+
 sys {
     ; ------- lowlevel system routines --------
 
@@ -377,50 +383,6 @@ sys {
 
     sub  enable_runstop_and_charsetswitch() {
         p8_sys_startup.enable_runstop_and_charsetswitch()
-    }
-
-    asmsub save_prog8_internals() {
-        ; TODO: Romable
-        %asm {{
-            lda  P8ZP_SCRATCH_B1
-            sta  save_SCRATCH_ZPB1
-            lda  P8ZP_SCRATCH_REG
-            sta  save_SCRATCH_ZPREG
-            lda  P8ZP_SCRATCH_W1
-            sta  save_SCRATCH_ZPWORD1
-            lda  P8ZP_SCRATCH_W1+1
-            sta  save_SCRATCH_ZPWORD1+1
-            lda  P8ZP_SCRATCH_W2
-            sta  save_SCRATCH_ZPWORD2
-            lda  P8ZP_SCRATCH_W2+1
-            sta  save_SCRATCH_ZPWORD2+1
-            rts
-            .section BSS
-save_SCRATCH_ZPB1	.byte  ?
-save_SCRATCH_ZPREG	.byte  ?
-save_SCRATCH_ZPWORD1	.word  ?
-save_SCRATCH_ZPWORD2	.word  ?
-            .send BSS
-            ; !notreached!
-        }}
-    }
-
-    asmsub restore_prog8_internals() {
-        %asm {{
-            lda  save_prog8_internals.save_SCRATCH_ZPB1
-            sta  P8ZP_SCRATCH_B1
-            lda  save_prog8_internals.save_SCRATCH_ZPREG
-            sta  P8ZP_SCRATCH_REG
-            lda  save_prog8_internals.save_SCRATCH_ZPWORD1
-            sta  P8ZP_SCRATCH_W1
-            lda  save_prog8_internals.save_SCRATCH_ZPWORD1+1
-            sta  P8ZP_SCRATCH_W1+1
-            lda  save_prog8_internals.save_SCRATCH_ZPWORD2
-            sta  P8ZP_SCRATCH_W2
-            lda  save_prog8_internals.save_SCRATCH_ZPWORD2+1
-            sta  P8ZP_SCRATCH_W2+1
-            rts
-        }}
     }
 
 asmsub  set_irq(uword handler @AY) clobbers(A)  {
@@ -686,185 +648,6 @@ _loop       lda  P8ZP_SCRATCH_W1
         }}
     }
 
-    asmsub memcopy(uword source @R0, uword target @R1, uword count @AY) clobbers(A,X,Y) {
-        ; note: only works for NON-OVERLAPPING memory regions!
-        ; note: can't be inlined because is called from asm as well
-        %asm {{
-            ldx  cx16.r0
-            stx  P8ZP_SCRATCH_W1        ; source in ZP
-            ldx  cx16.r0+1
-            stx  P8ZP_SCRATCH_W1+1
-            ldx  cx16.r1
-            stx  P8ZP_SCRATCH_W2        ; target in ZP
-            ldx  cx16.r1+1
-            stx  P8ZP_SCRATCH_W2+1
-            cpy  #0
-            bne  _longcopy
-
-            ; copy <= 255 bytes
-            tay
-            bne  _copyshort
-            rts     ; nothing to copy
-
-_copyshort
-            dey
-            beq  +
--           lda  (P8ZP_SCRATCH_W1),y
-            sta  (P8ZP_SCRATCH_W2),y
-            dey
-            bne  -
-+           lda  (P8ZP_SCRATCH_W1),y
-            sta  (P8ZP_SCRATCH_W2),y
-            rts
-
-_longcopy
-            sta  P8ZP_SCRATCH_B1        ; lsb(count) = remainder in last page
-            tya
-            tax                         ; x = num pages (1+)
-            ldy  #0
--           lda  (P8ZP_SCRATCH_W1),y
-            sta  (P8ZP_SCRATCH_W2),y
-            iny
-            bne  -
-            inc  P8ZP_SCRATCH_W1+1
-            inc  P8ZP_SCRATCH_W2+1
-            dex
-            bne  -
-            ldy  P8ZP_SCRATCH_B1
-            bne  _copyshort
-            rts
-        }}
-    }
-
-    asmsub memset(uword mem @R0, uword numbytes @R1, ubyte value @A) clobbers(A,X,Y) {
-        %asm {{
-            ldy  cx16.r0
-            sty  P8ZP_SCRATCH_W1
-            ldy  cx16.r0+1
-            sty  P8ZP_SCRATCH_W1+1
-            ldx  cx16.r1
-            ldy  cx16.r1+1
-            jmp  prog8_lib.memset
-        }}
-    }
-
-    asmsub memsetw(uword mem @R0, uword numwords @R1, uword value @AY) clobbers(A,X,Y) {
-        %asm {{
-            ldx  cx16.r0
-            stx  P8ZP_SCRATCH_W1
-            ldx  cx16.r0+1
-            stx  P8ZP_SCRATCH_W1+1
-            ldx  cx16.r1
-            stx  P8ZP_SCRATCH_W2
-            ldx  cx16.r1+1
-            stx  P8ZP_SCRATCH_W2+1
-            jmp  prog8_lib.memsetw
-        }}
-    }
-
-    asmsub memcmp(uword address1 @R0, uword address2 @R1, uword size @AY) -> byte @A {
-        ; Compares two blocks of memory
-        ; Returns -1 (255), 0 or 1, meaning: block 1 sorts before, equal or after block 2.
-        %asm {{
-            sta  P8ZP_SCRATCH_REG   ; lsb(size)
-            sty  P8ZP_SCRATCH_B1    ; msb(size)
-            lda  cx16.r0
-            ldy  cx16.r0+1
-            sta  P8ZP_SCRATCH_W1
-            sty  P8ZP_SCRATCH_W1+1
-            lda  cx16.r1
-            ldy  cx16.r1+1
-            sta  P8ZP_SCRATCH_W2
-            sty  P8ZP_SCRATCH_W2+1
-
-            ldx  P8ZP_SCRATCH_B1
-            beq  _no_msb_size
-
-_loop_msb_size
-            ldy  #0
--           lda  (P8ZP_SCRATCH_W1),y
-            cmp  (P8ZP_SCRATCH_W2),y
-            bcs  +
-            lda  #-1
-            rts
-+           beq  +
-            lda  #1
-            rts
-+           iny
-            bne  -
-            inc  P8ZP_SCRATCH_W1+1
-            inc  P8ZP_SCRATCH_W2+1
-            dec  P8ZP_SCRATCH_B1        ; msb(size) -= 1
-            dex
-            bne  _loop_msb_size
-
-_no_msb_size
-            lda  P8ZP_SCRATCH_REG       ; lsb(size)
-            bne  +
-            rts
-
-+           ldy  #0
--           lda  (P8ZP_SCRATCH_W1),y
-            cmp  (P8ZP_SCRATCH_W2),y
-            bcs  +
-            lda  #-1
-            rts
-+           beq  +
-            lda  #1
-            rts
-+           iny
-            cpy  P8ZP_SCRATCH_REG       ; lsb(size)
-            bne  -
-
-            lda #0
-            rts
-        }}
-    }
-
-    inline asmsub read_flags() -> ubyte @A {
-        %asm {{
-        php
-        pla
-        }}
-    }
-
-    inline asmsub clear_carry() {
-        %asm {{
-        clc
-        }}
-    }
-
-    inline asmsub set_carry() {
-        %asm {{
-        sec
-        }}
-    }
-
-    inline asmsub clear_irqd() {
-        %asm {{
-        cli
-        }}
-    }
-
-    inline asmsub set_irqd() {
-        %asm {{
-        sei
-        }}
-    }
-
-    inline asmsub irqsafe_set_irqd() {
-        %asm {{
-        php
-        sei
-        }}
-    }
-
-    inline asmsub irqsafe_clear_irqd() {
-        %asm {{
-        plp
-        }}
-    }
-
     inline asmsub disable_caseswitch() {
         %asm {{
             lda  #$80
@@ -913,20 +696,6 @@ _no_msb_size
             ldx  prog8_lib.orig_stackpointer
             txs
             jmp  p8_sys_startup.cleanup_at_exit
-        }}
-    }
-
-    inline asmsub progend() -> uword @AY {
-        %asm {{
-            lda  #<prog8_program_end
-            ldy  #>prog8_program_end
-        }}
-    }
-
-    inline asmsub progstart() -> uword @AY {
-        %asm {{
-            lda  #<prog8_program_start
-            ldy  #>prog8_program_start
         }}
     }
 
@@ -1160,44 +929,12 @@ cx16 {
 p8_sys_startup {
     ; program startup and shutdown machinery. Needs to reside in normal system ram.
 
-; TODO cleanup banking: (this is from C64)
 asmsub  init_system()  {
-    ; Initializes the machine to a sane starting state.
     ; Called automatically by the loader program logic.
-    ; This means that the KERNAL and CHARGEN ROMs are banked in,
-    ; BASIC ROM is NOT banked in (so we have another 8Kb of RAM at our disposal),
-    ; the VIC, SID and CIA chips are reset, screen is cleared, and the default IRQ is set.
-    ; Also a different color scheme is chosen to identify ourselves a little.
-    ; Uppercase charset is activated.
+    ; The ROMs stay as BASIC has them (so a program ends below $8000: see memtop in
+    ; the target's file); the colours are the C64 target's, the uppercase charset is
+    ; chosen and the screen is cleared.
     %asm {{
-; TODO cleanup: (this is from C64)
-;        sei
-;        lda  #%00101111
-;        sta  $00
-;        lda  #%00100110   ; kernal and i/o banked in, basic off
-;        sta  $01
-;        jsr  cbm.IOINIT
-;        jsr  cbm.RESTOR
-;        jsr  cbm.CINT
-;        lda  #6
-;        sta  plus4.EXTCOL
-;        lda  #7
-;        sta  cbm.COLOR
-;        lda  #0
-;        sta  plus4.BGCOL0
-;        jsr  disable_runstop_and_charsetswitch
-;        lda  #PROG8_plus4_BANK_CONFIG     ; apply bank config
-;        sta  $01
-;        and  #1
-;        bne  +
-;        ; basic is not banked in, adjust MEMTOP
-;        ldx  #<$fd00
-;        ldy  #>$fd00
-;        clc
-;        jsr  cbm.MEMTOP
-;+       cli
-
-        ; do what PET does for now..
         sei
         ldy  #6
         lda  plus4.color_table,y
@@ -1229,7 +966,6 @@ asmsub  init_system_phase2()  {
 asmsub  cleanup_at_exit() {
     ; executed when the main subroutine does rts
     %asm {{
-        ; TODO cleanup.
         lda  #%00001111
         sta  $00                ; kernal default data directions
         lda  #%00001000

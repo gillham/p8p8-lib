@@ -64,7 +64,7 @@ library, and what to look for when something goes wrong.
 - [docs/snes_sdk.md](docs/snes_sdk.md): the SNES (`snes`)
 - [docs/genesis_sdk.md](docs/genesis_sdk.md): the Sega Genesis / Mega Drive (`genesis`)
 - [docs/jiffydos.md](docs/jiffydos.md): the zero page locations that JiffyDOS keeps between its commands, and how a `%zeropage basicsafe` program for the C64 or the VIC-20 puts them back
-- [docs/keyboard.md](docs/keyboard.md): the keyboard scanner: keys as events with the modifiers of the moment, which key apart from what it types, the keyboard's state (`keyboard`; the C64, the VIC-20, the C128 and the Commander X16)
+- [docs/keyboard.md](docs/keyboard.md): the keyboard scanner: keys as events with the modifiers of the moment, which key apart from what it types, the keyboard's state (`keyboard`; the C64, the VIC-20, the C128, the Plus/4 and the Commander X16)
 - [docs/reu.md](docs/reu.md): the RAM Expansion Unit of the C64 and the C128 (`reu`)
 - [docs/xmem.md](docs/xmem.md): extended memory (the REU, the C128's second bank, the X16's banked RAM, the MEGA65's attic RAM, the Picocomputer's XRAM) by name, for a program and its libraries together (`xmem`), with a stream, a stack of rectangles and a cache of pages on top
 - [docs/rp6502_sdk.md](docs/rp6502_sdk.md): the Picocomputer 6502 (`rp6502`): what the target has so far and what is to be added
@@ -102,7 +102,8 @@ nothing more is claimed for those.
 | Target | State |
 |---|---|
 | `c64`, `c128`, `cx16`, `pet32` | programs built by p8p8 are compared with the reference compiler's in emulators (C64, X16), and real programs have been run on all four |
-| `plus4`, `vic20plus8`, `mega65`, `f256`, `gametank` | a real program (a game) built by p8p8 has been run on each |
+| `plus4` | the Commodore Plus/4 (and a C16 or C116 with 64 KB): a real program (a game) built by p8p8 has been run on it, and the test programs leave the screen in VICE that they leave on the C64 (`make plus4cmp`).  A program runs with the ROMs there and so ends below `$8000`: one that reaches past it is refused.  `txt.color` and the others take the C64's sixteen colours, for each the TED's nearest (`plus4.color_table`; `txt.setclr2` takes the TED's own byte).  `sys.set_irq` gives a handler once a frame and `sys.set_rasterirq` one at its raster line, with the KERNAL's clock and keyboard going on when the handler hands on.  `plus4.banks(0)` reads the RAM below the ROMs (interrupts off, no KERNAL meanwhile).  The keyboard scanner is there (`keyboard`).  No floats and no `xmem` yet |
+| `vic20plus8`, `mega65`, `f256`, `gametank` | a real program (a game) built by p8p8 has been run on each |
 | `llvm64` | p8p8 itself is built for it; compared with the reference compiler on macOS, Linux and Windows |
 | `llvm32`, `llvm16` | test programs compared with the reference compiler (WebAssembly, the llvm-mos simulator and the C64) |
 | `virtual` | test programs compared in the reference compiler's virtual machine |

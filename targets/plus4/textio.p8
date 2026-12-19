@@ -1,4 +1,5 @@
-; Prog8 definitions for the Text I/O and Screen routines for the Commodore VIC-20
+; Prog8 definitions for the Text I/O and Screen routines for the Commodore Plus/4
+; A colour is one of the C64's sixteen (plus4.color_table has the TED's for each).
 ; All routines work with Screencode character encoding, except `print`, `chrout` and `input_chars`,
 ; these work with PETSCII encoding instead.
 
@@ -36,7 +37,15 @@ sub spc() {
 }
 
 sub bell() {
-    ; beep
+    ; beep: the TED's first voice for a tenth of a second (it has no envelope, so
+    ; the routine waits for it)
+    ubyte control = plus4.SNDCR
+    plus4.SND1FREQLO = $90
+    plus4.BMPSNDR = (plus4.BMPSNDR & %11111100) | 3
+    plus4.SNDCR = (control & %11100000) | %00011000
+    repeat 5
+        sys.waitvsync()
+    plus4.SNDCR = control
 }
 
 asmsub column(ubyte col @A) clobbers(A, X, Y) {
@@ -142,18 +151,15 @@ asmsub  clear_screencolors (ubyte color @ A) clobbers(Y)  {
 }
 
 
-ubyte[16] color_to_charcode = [$90,$05,$1c,$9f,$9c,$1e,$1f,$9e,$81,$95,$96,$97,$98,$99,$9a,$9b]
-
 sub color (ubyte txtcol) {
-    txtcol &= 15
-    cbm.CHROUT(color_to_charcode[txtcol])
+    ; -- the colour of what is printed next: one of the C64's sixteen.
+    ;    (The machine's own colour characters give its own sixteen colours, of which
+    ;    ten to fifteen are others than the C64's.)
+    cbm.COLOR = plus4.color_table[txtcol & 15]
 }
 
-
 sub colorx (ubyte txtcol) {
-    ;txtcol &= 15
-    ; could also use chrout() of the correct character?
-    ;cbm.COLOR = plus4.color_table[txtcol]
+    ; -- the same as color(); kept for programs that call it
     cbm.COLOR = plus4.color_table[txtcol & 15]
 }
 
@@ -417,7 +423,15 @@ asmsub  getclr  (ubyte col @A, ubyte row @Y) clobbers(Y) -> ubyte @ A {
 		bcc  _mod
 		inc  _mod+2
 _mod		lda  $ffff		; modified
-                and  #%00001111         ; mask off luminance
+                and  #%01111111         ; (bit 7 is flashing)
+                ldy  #15
+-               cmp  plus4.color_table,y
+                beq  +
+                dey
+                bpl  -
+                and  #%00001111         ; not one of the table's: the TED's colour number
+                rts
++               tya
 		rts
 	}}
 }
@@ -474,6 +488,13 @@ asmsub height() clobbers(X, Y) -> ubyte @A {
         jsr  cbm.SCREEN
         tya
         rts
+    }}
+}
+
+asmsub size() clobbers(A) -> ubyte @X, ubyte @Y {
+    ; -- returns the text screen width in X and height in Y (number of columns and rows)
+    %asm {{
+        jmp  cbm.SCREEN
     }}
 }
 
