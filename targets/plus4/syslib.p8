@@ -62,10 +62,7 @@ cbm {
 
 extsub $CE0E = IRQDFRT() clobbers(A,X,Y)                        ; default IRQ routine
 
-; TODO: find equivalent or cleanup
-;extsub $E544 = CLEARSCR() clobbers(A,X,Y)                       ; clear the screen
-;extsub $E566 = HOMECRSR() clobbers(A,X,Y)                       ; cursor to top left of screen
-;extsub $EA81 = IRQDFEND() clobbers(A,X,Y)                       ; default IRQ end/cleanup
+extsub $FCBE = IRQDFEND() clobbers(A,X,Y)                       ; default IRQ end/cleanup: the ROM that was selected, the registers, rti
 
 ; 264 series specific
 extsub $FF49 = DEFKEY()                                         ; TBD
@@ -439,7 +436,14 @@ asmsub  set_irq(uword handler @AY) clobbers(A)  {
 		plp
 		rts
 _irq_handler
-        jsr  sys.save_prog8_internals
+        ; The kernal's interrupt comes twice a frame, at the raster lines 204 and 161 in
+        ; turn; at 204 it counts the clock and reads the keyboard.  The handler is called
+        ; at that one, so once a frame.  (Bit 6 of the line's low byte tells them apart,
+        ; as the kernal does it.)
+        bit  plus4.RSTCMP
+        bvs  +
+        jmp  cbm.IRQDFRT
++       jsr  sys.save_prog8_internals
         cld
 
         jsr  _run_custom
@@ -450,12 +454,7 @@ _irq_handler
 		jmp  cbm.IRQDFRT	; continue with normal kernal irq routine
 +		lda  plus4.TEDIRR       ; read interrupt status register
 		sta  plus4.TEDIRR       ; write same value to clear active interrupts
-		pla
-		tay
-		pla
-		tax
-		pla
-		rti
+		jmp  cbm.IRQDFEND
 
 _run_custom
 		jmp  (_vector)
@@ -476,6 +475,8 @@ asmsub  restore_irq() clobbers(A) {
 		sta  cbm.CINV+1
 		lda  #%00000010
 		sta  plus4.TEDIER 	; restore only raster irq
+		lda  #204
+		sta  plus4.RSTCMP	; at the kernal's line
 		plp
 		rts
 	}}
@@ -508,17 +509,32 @@ _raster_irq_handler
         jsr  _run_custom
         pha
         jsr  sys.restore_prog8_internals
+        pla
+        beq  _done
+        ; The kernal's routine, once, as at its own line 204 (it looks at the line that
+        ; is set to know that the clock and the keyboard are due, and wants the raster
+        ; interrupt not acknowledged yet).  It ends with an rti and leaves its own line
+        ; set: it gets an interrupt's frame on the stack that returns here, where the
+        ; program's line is set again.
+        lda  #>_after
+        pha
+        lda  #<_after
+        pha
+        php
+        pha
+        pha
+        pha
+        lda  #204
+        sta  plus4.RSTCMP
+        jmp  cbm.IRQDFRT
+_after
+        lda  sys.set_rasterline.line
+        ldy  sys.set_rasterline.line+1
+        jsr  sys.set_rasterline
+_done
         lda  #$02
         sta  plus4.TEDIRR			; acknowledge raster irq
-        pla
-        beq  +
-		jmp  cbm.IRQDFRT                ; continue with kernal irq routine
-+		pla
-		tay
-		pla
-		tax
-		pla
-		rti
+        jmp  cbm.IRQDFEND
 
 _run_custom
 		jmp  (user_vector)
@@ -549,9 +565,9 @@ user_vector	.word ?
 
 asmsub  set_rasterline(uword line @AY) {
     ; -- only set a new raster line for the raster IRQ
-    ;    (The kernal's own interrupt routine sets the line again, to 204 and 161 in
-    ;    turn: a line set here stays while the handler returns false.)
     %asm {{
+        sta  line
+        sty  line+1
         sta  plus4.RSTCMP   ; the low 8 bits of the line where the interrupt should occur
         lda  plus4.TEDIER
         and  #%11111110
@@ -560,6 +576,10 @@ asmsub  set_rasterline(uword line @AY) {
         ora  #%00000001
 +       sta  plus4.TEDIER   ; bit 0 is the line's bit 8
         rts
+        .section BSS
+line    .word ?
+        .send BSS
+        ; !notreached!
     }}
 }
 
