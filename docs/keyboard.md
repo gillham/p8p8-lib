@@ -216,11 +216,13 @@ assembly had keys pressed in an emulator only (a letter, space held until
 it repeated, F1).  Not tried: the keyboard of a C64 that is not an
 Ultimate, and **any key on a VIC-20**: its scan is the C64's with the
 VIA's addresses and the places from its ROM, and no key was pressed on
-one, real or emulated.  The same goes for **the Plus/4**: its scan reads
-the matrix as its KERNAL does and takes the places from its ROM; it was
-turned on and off in VICE with the clock going on, and no key was pressed.
+one, real or emulated.  **The Plus/4**'s scan reads the matrix as its
+KERNAL does and takes the places from its ROM; its keys were tried by hand
+in VICE with `tests/keyboard/show.p8` (letters, the modifiers, the cursor
+and function keys, STOP), and not on a real machine.
 (In VICE the positional keymap, `-keymap 1`, has the two
-shift keys apart.)
+shift keys apart, and on the Plus/4 Escape as STOP, which the default
+keymap has on End.)
 
 The C128's test turns it on and off in x128 with the scanner above `$4000`,
 so the bytes in low memory are what runs it, and asks its tables; its keys
