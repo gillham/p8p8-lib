@@ -383,13 +383,13 @@ _fill       stz  P8ZP_SCRATCH_W1
             &ubyte buflen = $00fd
         }
         sub net() {
-            &uword socket    = $00fb
-            &uword src_port  = $00f3
+            &uword socket    = $00fb    ; the socket: 32 bytes for UDP, 256 for TCP, the program's
+            &uword src_port  = $00f3    ; Init, Open: the ports as numbers, the address as its four bytes
             &uword dest_port = $00f5
             &ubyte[4] dest_ip = $00f7
-            &ubyte accepted  = $00f3
-            &uword buf       = $00f8
-            &ubyte buflen    = $00fa
+            &ubyte accepted  = $00f3    ; Send, Recv (TCP): bytes taken or given
+            &uword buf       = $00f8    ; Send, Recv: the data
+            &ubyte buflen    = $00fa    ;   and its length; after a UDP Recv, the bytes given
         }
         sub timer() {
             const ubyte QUERY = 128
@@ -568,6 +568,9 @@ _fill       stz  P8ZP_SCRATCH_W1
     ; (It must not start a file request or wait for a key itself.)
 
     uword @nozp on_event = 0
+    ; A network library sets this: called for a TCP or UDP event, before on_event, while
+    ; the packet is the current event (which is when the kernel's Match and Recv work).
+    uword @nozp on_net = 0
 
     ubyte[16] keybuf
     ubyte @nozp key_head = 0
@@ -636,6 +639,12 @@ _fill       stz  P8ZP_SCRATCH_W1
         }}
     }
 
+    asmsub call_net() {
+        %asm {{
+            jmp  (on_net)
+        }}
+    }
+
     sub poll() -> bool {
         ; -- file one f256.event.  False when there was none.
         clock_update()
@@ -655,6 +664,10 @@ _fill       stz  P8ZP_SCRATCH_W1
                 mouse_dy += f256.event.mouse.y as byte
                 mouse_dz += f256.event.mouse.z as byte
                 mouse_buttons = f256.event.mouse.buttons
+            }
+            f256.event.net.TCP, f256.event.net.UDP -> {
+                if on_net != 0
+                    call_net()
             }
             else -> {
                 if req_type == 0 and f256.event.type >= f256.event.file.NOT_FOUND and f256.event.type <= f256.event.directory.DELETED

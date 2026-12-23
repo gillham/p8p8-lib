@@ -56,6 +56,12 @@ and so on, as in the kernel's `api.asm`).  The handler must not start a
 file request or wait for a key: it runs inside the wait of whoever called
 `poll()`.
 
+A network library sets `f256.on_net` in the same way: it is called for a
+TCP or UDP event only, before `on_event`, while the packet is the current
+event, which is when the kernel's `Net.Match` and `Recv` work.  The
+socket library's F256 driver uses it, so a program keeps `on_event` for
+itself.
+
 A game calls `f256.poll_all()` once a frame and reads the variables.
 
 `sys.wait()` and `sys.waitvsync()` do not take events (a program that
@@ -157,8 +163,8 @@ Strings are in the ISO encoding.
 ## Not there yet
 
 Floats, the keyboard scanner (`keyboard`), extended memory (`xmem`) over
-the MMU's blocks, the bitmap, sprites and tiles, sound, the network (the
-kernel's calls are there, a `socket` module is not), a 65816 in native
+the MMU's blocks, the bitmap, sprites and tiles, sound, the network in this library (the
+kernel's calls and the `on_net` hook are there; sockets are the socket library's F256 driver), a 65816 in native
 mode, and a program in flash or on a cartridge.
 
 ## Testing
