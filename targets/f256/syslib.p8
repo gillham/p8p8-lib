@@ -283,6 +283,15 @@ _fill       stz  P8ZP_SCRATCH_W1
     extsub $ff0c = Yield()                      ; give the kernel time; never needed
     extsub $ff14 = RunBlock() -> bool @Pc       ; args.run.block_id; returns only when it failed
     extsub $ff18 = RunNamed() -> bool @Pc       ; args.buf, args.buflen: the name; returns only when it failed
+    extsub $ff1c = Chdir() -> bool @Pc          ; kernels of 2026 only (see has_chdir): args.directory.open.drive,
+                                                ; args.buf and args.buflen name the directory; with buflen 0 the
+                                                ; current one is written to args.buf (64 bytes) and buflen is its length
+
+    sub has_chdir() -> bool {
+        ; -- true when the kernel has the Chdir call, and with it the attributes of directory
+        ;    entries (the kernels of 2026).  Older ones have four BRKs there: do not call it then.
+        return @($ff1c) == $4c
+    }
 
     sub args() {
         &uword ext        = $00f8
@@ -491,7 +500,12 @@ _fill       stz  P8ZP_SCRATCH_W1
             &ubyte stream           = &packet+3
             &ubyte cookie           = &packet+4
             &ubyte length           = &packet+5 ; VOLUME, FILE: length of the name (ReadData)
-            &ubyte flags            = &packet+6
+            &ubyte flags            = &packet+6 ; FILE on the SD card, kernels of 2026: the FAT attributes
+            const ubyte ATTR_READONLY  = $01
+            const ubyte ATTR_HIDDEN    = $02
+            const ubyte ATTR_SYSTEM    = $04
+            const ubyte ATTR_DIRECTORY = $10
+            const ubyte ATTR_ARCHIVE   = $20
         }
         sub net() {
             const ubyte TCP         = $4e
@@ -596,6 +610,7 @@ _fill       stz  P8ZP_SCRATCH_W1
     uword @nozp req_buf               ; where data or a name goes (0: nowhere)
     uword @nozp req_ext               ; where the extra data of a directory entry goes (0: nowhere)
     ubyte @nozp req_extlen
+    ubyte @nozp req_flags             ; the flags of a directory entry
 
     asmsub next_event() -> bool @A {
         ; -- true when there was an event; it is in f256.event then
@@ -756,6 +771,7 @@ _fill       stz  P8ZP_SCRATCH_W1
             f256.event.file.WROTE -> req_count = f256.event.file.wrote
             f256.event.directory.VOLUME, f256.event.directory.FILE -> {
                 req_count = f256.event.directory.length
+                req_flags = f256.event.directory.flags
                 read_data(req_buf, req_count)
                 if req_buf != 0
                     req_buf[req_count] = 0
@@ -853,6 +869,13 @@ _fill       stz  P8ZP_SCRATCH_W1
     &ubyte  VKY_MSTR_CTRL_1     = $d001     ; Vicky Master Control Register 1
     &uword  RNG_DATA            = $d6a4     ; random number (read), seed (write)
     &ubyte  RNG_CTRL            = $d6a6     ; bit 0: the generator runs; bit 1: take the seed
+
+    ; The F256K2's WizFi360 (a WiFi module that takes AT commands), as a program for it uses
+    ; it; the kernel does not know it.  Not tried here.
+    &ubyte  WIFI_CTRL           = $dd80     ; status
+    &ubyte  WIFI_DATA           = $dd81     ; a byte received (read), a byte to send (write)
+    const ubyte WIFI_RX_EMPTY   = 2         ; in WIFI_CTRL: nothing was received
+    const ubyte WIFI_TX_EMPTY   = 4         ; in WIFI_CTRL: a byte may be written
     &ubyte  VKY_BM0_CTRL        = $d100     ; Bitmap #0 Control Register
     &ubyte  VKY_BM0_ADDR_L      = $d101     ; Bitmap #0 Address bits 7..0
     &ubyte  VKY_BM0_ADDR_M      = $d102     ; Bitmap #0 Address bits 15..8

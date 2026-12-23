@@ -11,8 +11,13 @@ kernel's `pexec` loads it.  When the program ends, the machine starts
 again as after a reset.
 
 What is here was run in MAME's F256K (`make f256cmp`), with the kernel of
-January 2025.  Nothing of it has been run on a real machine yet, and the
-IEC drives (`diskio.drivenumber` 1 and 2) not at all.
+January 2025 and with one built from the source of August 2026.  Nothing
+of it has been run on a real machine yet, and the IEC drives
+(`diskio.drivenumber` 1 and 2) not at all.
+
+The kernels of 2026 have a current directory and say which directory
+entries are directories.  `f256.has_chdir()` is true with such a kernel;
+what needs one says so below, and does nothing with an older kernel.
 
 ## Events
 
@@ -124,9 +129,20 @@ IEC drives #8 and #9.  A name may hold a path (`"dir/file"`).
 - `delete`, `rename` (the new name is a name, not a path), `mkdir`,
   `rmdir`, `exists`, `get_loadaddress`, `directory`, `diskname`,
   `list_filenames`.
-- The kernel does not say which directory entries are directories:
-  `list_filetype` is always `"prg"`, and `directory_dirs` prints nothing.
-  `list_blocks` and `list_free` are in the device's blocks.
+- `chdir(path)` changes the current directory of the drive, in which
+  names without a path are (`".."` is one up, `"/"` the top), and
+  `curdir()` gives it as a path (at most 63 characters).  The SD card
+  with a kernel of 2026; elsewhere `status_code()` is 74 after `chdir`
+  and `curdir()` is empty.
+- With a kernel of 2026 `list_filetype` is `"dir"` for a directory of the
+  SD card and `"prg"` for a file; `lf_start_list_dirs` and
+  `lf_start_list_files`, `directory_dirs` and `directory_files` take the
+  one kind.  `diskio.has_types()` says whether that is so.  Where it is
+  not (an older kernel, the IEC drives) `list_filetype` is always
+  `"prg"`, the listings of files have everything and those of
+  directories nothing.
+- `list_blocks` and `list_free` are in the device's blocks (256 bytes on
+  the SD card).
 - There is no status message from the device.  `status_code()` is the
   library's own account of the last operation, in the Commodore drives'
   numbers (0 ok, 62 not found, 20 read error, 25 write error, 74 no such
@@ -138,8 +154,9 @@ IEC drives #8 and #9.  A name may hold a path (`"dir/file"`).
 `api.asm` (`f256.args.file.open.fname`, `f256.args.timer.units`, ...),
 and the calls are subroutines: `f256.file.Open()`, `f256.directory.Read()`,
 `f256.net.tcp.Send()`, `f256.Clock.SetTimer()`, `f256.display`'s calls,
-`f256.RunNamed()`.  A call that can fail gives the carry as a bool: true
-means it could not be started.
+`f256.RunNamed()`, `f256.Chdir()` (only where `f256.has_chdir()` is true:
+an older kernel has no code there).  A call that can fail gives the carry
+as a bool: true means it could not be started.
 
 A request that an event answers is made like this (it is what `diskio`
 does):
@@ -167,11 +184,18 @@ the MMU's blocks, the bitmap, sprites and tiles, sound, the network in this libr
 kernel's calls and the `on_net` hook are there; sockets are the socket library's F256 driver), a 65816 in native
 mode, and a program in flash or on a cartridge.
 
+The kernel's network is the serial port's (SLIP, or the F256K's ESP8266
+with the WiFi switch).  The F256K2's modules are not the kernel's: a
+driver talks to them itself.  The WizFi360's two registers have names
+here, `f256.WIFI_CTRL` (`WIFI_RX_EMPTY`, `WIFI_TX_EMPTY`) and
+`f256.WIFI_DATA`, as a program for it uses them; they were not tried.
+
 ## Testing
 
 `make f256cmp` builds the test programs for the host and for the F256,
 runs the second in MAME's F256K and compares what they print; the tests
 in `tests/f256` try the keys, the clock, events and the files on the SD
-card.  The machine is not in the MAME that is distributed:
+card; `F256_KERNEL=2026 make f256cmp` adds `tests/f256new` (the current
+directory, the kinds of entries) for a ROM set with such a kernel.  The machine is not in the MAME that is distributed:
 `tests/f256run.sh` says what the environment has to name.  MAME cannot
 type on this machine, so the runner presses the keys of the matrix.

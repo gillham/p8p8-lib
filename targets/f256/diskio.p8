@@ -85,14 +85,37 @@ diskio {
 
     sub directory_dirs() -> bool {
         ; -- Prints all entries on the disk to the screen, but only directories.  Returns success.
-        ;    The kernel does not say which entries are directories: nothing is printed.
-        return false
+        ;    Where the kernel does not say which entries are directories (see list_filetype),
+        ;    nothing is printed.
+        if not has_types()
+            return false
+        return directory_of(TYPE_DIRS)
     }
 
     sub directory_files() -> bool {
         ; -- Prints all entries on the disk to the screen, but only actual files.  Returns success.
-        ;    The kernel does not say which entries are directories: everything is printed.
-        return directory()
+        ;    Where the kernel does not say which entries are directories, everything is printed.
+        return directory_of(TYPE_FILES)
+    }
+
+    sub directory_of(ubyte which) -> bool {
+        if not lf_start_list(0)
+            return false
+        list_which = which
+        while lf_next_entry() {
+            txt.print_uw(list_blocks)
+            txt.column(6)
+            txt.print(list_filename)
+            txt.nl()
+        }
+        lf_end_list()
+        return true
+    }
+
+    sub has_types() -> bool {
+        ; -- true when directory entries say whether they are directories: the SD card, with a
+        ;    kernel of 2026
+        return drivenumber == 0 and f256.has_chdir()
     }
 
     sub diskname() -> uword {
@@ -112,7 +135,12 @@ diskio {
     uword list_free                 ; blocks free, known when the listing has ended (at most 65535)
     bool iteration_in_progress = false
     bool write_iteration_in_progress = false
-    str list_filetype = "prg"       ; always "prg": the kernel does not tell files and directories apart
+    str list_filetype = "prg"       ; "dir" or "prg"; always "prg" where has_types() is false
+    const ubyte TYPE_ALL = 0
+    const ubyte TYPE_FILES = 1
+    const ubyte TYPE_DIRS = 2
+    ubyte list_which = TYPE_ALL
+    ubyte[64] cwd_buf
     str list_filename = "?" * 64
     str list_volume = "?" * 32
 
@@ -150,6 +178,7 @@ diskio {
         ; -- start an iterative file listing with optional pattern matching.
         ;    note: only a single iteration loop can be active at a time!
         lf_end_list()
+        list_which = TYPE_ALL
         list_pattern = pattern_ptr
         list_volume[0] = 0
         list_free = 0
@@ -175,8 +204,25 @@ diskio {
     }
 
     sub lf_start_list_files(uword pattern_ptr) -> bool {
-        ; -- as lf_start_list (the kernel does not tell files and directories apart)
-        return lf_start_list(pattern_ptr)
+        ; -- as lf_start_list, but only the files, where the kernel tells them from the
+        ;    directories (see list_filetype); everything where it does not
+        if not lf_start_list(pattern_ptr)
+            return false
+        list_which = TYPE_FILES
+        return true
+    }
+
+    sub lf_start_list_dirs(uword pattern_ptr) -> bool {
+        ; -- as lf_start_list, but only the directories.  False where the kernel does not tell
+        ;    them from the files.
+        if not has_types() {
+            last_status = ST_NOT_READY
+            return false
+        }
+        if not lf_start_list(pattern_ptr)
+            return false
+        list_which = TYPE_DIRS
+        return true
     }
 
     sub lf_next_entry() -> bool {
@@ -195,8 +241,18 @@ diskio {
             when f256.wait_answer() {
                 f256.event.directory.VOLUME -> void strings.copy(list_filename, list_volume)
                 f256.event.directory.FILE -> {
-                    if list_pattern == 0 or strings.pattern_match(list_filename, list_pattern) {
+                    bool is_dir = has_types() and f256.req_flags & f256.event.directory.ATTR_DIRECTORY != 0
+                    if (list_which == TYPE_ALL or is_dir == (list_which == TYPE_DIRS))
+                       and (list_pattern == 0 or strings.pattern_match(list_filename, list_pattern)) {
                         list_blocks = mkword(d_ext[1], d_ext[0])
+                        list_filetype[0] = 'p'
+                        list_filetype[1] = 'r'
+                        list_filetype[2] = 'g'
+                        if is_dir {
+                            list_filetype[0] = 'd'
+                            list_filetype[1] = 'i'
+                            list_filetype[2] = 'r'
+                        }
                         return true
                     }
                 }
@@ -593,6 +649,41 @@ diskio {
         ; -- remove a directory (not on every IEC device)
         name_request(nameptr)
         name_answer(f256.directory.RmDir(), f256.event.directory.DELETED)
+    }
+
+    sub chdir(str path) {
+        ; -- change the current directory of the drive, which names without a path are in
+        ;    ("..": one up, "/": the top).  The SD card with a kernel of 2026 only: elsewhere
+        ;    nothing happens and status_code() is 74.
+        last_status = ST_NOT_READY
+        if not f256.has_chdir()
+            return
+        f256.args.directory.open.drive = drivenumber
+        f256.args.buf = path
+        f256.args.buflen = strings.length(path)
+        if f256.args.buflen == 0
+            return
+        if f256.Chdir()
+            last_status = ST_NOT_FOUND
+        else
+            last_status = ST_OK
+    }
+
+    sub curdir() -> str {
+        ; -- the current directory of the drive, as a path; an empty string where there is
+        ;    none (see chdir)
+        cwd_buf[0] = 0
+        last_status = ST_NOT_READY
+        if f256.has_chdir() {
+            f256.args.directory.open.drive = drivenumber
+            f256.args.buf = &cwd_buf
+            f256.args.buflen = 0
+            if f256.Chdir()
+                cwd_buf[0] = 0
+            else
+                last_status = ST_OK
+        }
+        return &cwd_buf
     }
 
     sub exists(str filename) -> bool {
