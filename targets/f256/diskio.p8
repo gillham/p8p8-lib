@@ -1,9 +1,14 @@
-; shared CBM (C64/C128) disk drive I/O routines.
-
-; About the Dos/Drive error status message:
-; The routines don't usually read/clear the dos/drive error status and message. ("blinking red led")
-; In case of an error, you usually have to read/clear that yourself (with status() for example).
-
+; Disk I/O for the Foenix F256 with the TinyCore MicroKernel.
+;
+; The kernel answers a file request with an event; these routines wait for it by calling
+; f256.poll(), which files every other event meanwhile (keys go to the key buffer), so they
+; behave like the routines of the other machines: they return when the work is done.
+;
+; drivenumber: 0 = the SD card, 1 = IEC drive #8, 2 = IEC drive #9.
+; Names may hold a path ("dir/file") where the device knows directories.
+; One file can be open for reading, one for writing and one directory listing, all at once.
+; load() and save() keep the Commodore form: the file begins with the two bytes of its address.
+; load_raw() and save_raw() are the file as it is.
 
 %import textio
 %import conv
@@ -17,8 +22,36 @@ diskio {
     const ubyte WRITE_IO_CHANNEL=13
     const ubyte STATUS_EOF=$40
 
-    ; TODO: confirm drive 0-7 are valid.
+    ; what status_code() gives (the Commodore drives' numbers)
+    const ubyte ST_OK = 0
+    const ubyte ST_READ_ERROR = 20
+    const ubyte ST_WRITE_ERROR = 25
+    const ubyte ST_NOT_FOUND = 62
+    const ubyte ST_NOT_READY = 74
+
     ubyte @shared drivenumber = 0           ; user programs can set this to the drive number they want to load/save to!
+    ubyte last_status = ST_OK
+
+    ; the file that is read
+    bool r_open = false
+    bool r_eof
+    ubyte r_stream
+    ubyte r_cookie
+    uword r_name                    ; the name it was opened with (f_seek opens it again after its end)
+    ubyte[64] rbuf                  ; what f_readline fetched and has not handed out yet
+    ubyte rpos = 0
+    ubyte rlen = 0
+
+    ; the file that is written
+    bool w_open = false
+    ubyte w_stream
+    ubyte w_cookie
+
+    ; the directory that is listed
+    bool d_open = false
+    ubyte d_stream
+    ubyte d_cookie
+    ubyte[4] d_ext
 
     sub reset_read_channel() {
     }
@@ -28,33 +61,60 @@ diskio {
 
     sub directory() -> bool {
         ; -- Prints the directory contents to the screen. Returns success.
+        if not lf_start_list(0)
+            return false
+        bool first = true
+        while lf_next_entry() {
+            if first and list_volume[0] != 0 {
+                txt.chrout('"')
+                txt.print(list_volume)
+                txt.chrout('"')
+                txt.nl()
+            }
+            first = false
+            txt.print_uw(list_blocks)
+            txt.column(6)
+            txt.print(list_filename)
+            txt.nl()
+        }
+        lf_end_list()
+        txt.print_uw(list_free)
+        txt.print(" blocks free\n")
         return true
     }
 
     sub directory_dirs() -> bool {
         ; -- Prints all entries on the disk to the screen, but only directories.  Returns success.
+        ;    The kernel does not say which entries are directories: nothing is printed.
         return false
     }
 
     sub directory_files() -> bool {
         ; -- Prints all entries on the disk to the screen, but only actual files.  Returns success.
-        return false
+        ;    The kernel does not say which entries are directories: everything is printed.
+        return directory()
     }
-
 
     sub diskname() -> uword {
         ; -- Returns pointer to disk name string or 0 if failure.
-        return $0000
+        if not lf_start_list(0)
+            return 0
+        void lf_next_entry()
+        lf_end_list()
+        if list_volume[0] == 0
+            return 0
+        return &list_volume
     }
 
     ; internal variables for the iterative file lister / loader
-    bool list_skip_disk_name
     uword list_pattern
-    uword list_blocks
+    uword list_blocks               ; the entry's size in blocks, as the device counts them
+    uword list_free                 ; blocks free, known when the listing has ended (at most 65535)
     bool iteration_in_progress = false
     bool write_iteration_in_progress = false
-    str list_filetype = "???"       ; prg, seq, dir
-    str list_filename = "?" * 50
+    str list_filetype = "prg"       ; always "prg": the kernel does not tell files and directories apart
+    str list_filename = "?" * 64
+    str list_volume = "?" * 32
 
     ; ----- get a list of files (uses iteration functions internally) -----
 
@@ -62,24 +122,19 @@ diskio {
         ; -- fill the provided buffer with the names of the files on the disk (until buffer is full).
         ;    Files in the buffer are separated by a 0 byte. You can provide an optional pattern to match against.
         ;    After the last filename one additional 0 byte is placed to indicate the end of the list.
-        ;    Returns number of files (it skips 'dir' entries i.e. subdirectories).
+        ;    Returns number of files.
         ;    Also sets carry on exit: Carry clear = all files returned, Carry set = directory has more files that didn't fit in the buffer.
-        ;    Note that no list of pointers of some form is returned, the names are just squashed together.
-        ;    If you really need a list of pointers to the names, that is pretty straightforward to construct by iterating over the names
-        ;    and registering when the next one starts after the 0-byte separator.
-    uword buffer_start = filenames_buffer
+        uword buffer_start = filenames_buffer
         ubyte files_found = 0
         if lf_start_list(pattern_ptr) {
             while lf_next_entry() {
-                if list_filetype!="dir" {
-                    filenames_buffer += strings.copy(list_filename, filenames_buffer) + 1
-                    files_found++
-                    if filenames_buffer - buffer_start > filenames_buf_size-20 {
-                        @(filenames_buffer)=0
-                        lf_end_list()
-                        sys.set_carry()
-                        return files_found
-                    }
+                filenames_buffer += strings.copy(list_filename, filenames_buffer) + 1
+                files_found++
+                if filenames_buffer - buffer_start > filenames_buf_size-70 {
+                    @(filenames_buffer)=0
+                    lf_end_list()
+                    sys.set_carry()
+                    return files_found
                 }
             }
             lf_end_list()
@@ -89,399 +144,405 @@ diskio {
         return files_found
     }
 
-    ; ----- iterative file lister functions (uses the read io channel) -----
+    ; ----- iterative file lister functions -----
 
     sub lf_start_list(uword pattern_ptr) -> bool {
         ; -- start an iterative file listing with optional pattern matching.
         ;    note: only a single iteration loop can be active at a time!
-        return false
+        lf_end_list()
+        list_pattern = pattern_ptr
+        list_volume[0] = 0
+        list_free = 0
+        f256.args.directory.open.cookie = f256.request(0)
+        f256.args.directory.open.drive = drivenumber
+        f256.args.directory.open.path = &list_volume
+        f256.args.directory.open.path_len = 0
+        bool failed
+        failed, d_stream = f256.directory.Open()
+        if failed {
+            last_status = ST_NOT_READY
+            return false
+        }
+        d_cookie = f256.req_cookie
+        if f256.wait_answer() != f256.event.directory.OPENED {
+            last_status = ST_NOT_READY
+            return false
+        }
+        d_open = true
+        iteration_in_progress = true
+        last_status = ST_OK
+        return true
     }
 
     sub lf_start_list_files(uword pattern_ptr) -> bool {
-        ; -- start an iterative directory contents listing with optional pattern matching.
-        ;    this version only returns actual file entries!
-        ;    note: only a single iteration loop can be active at a time!
-        return false
+        ; -- as lf_start_list (the kernel does not tell files and directories apart)
+        return lf_start_list(pattern_ptr)
     }
 
     sub lf_next_entry() -> bool {
         ; -- retrieve the next entry from an iterative file listing session.
         ;    results will be found in list_blocks, list_filename, and list_filetype.
         ;    if it returns false though, there are no more entries (or an error occurred).
-        return false
+        if not d_open
+            return false
+        repeat {
+            f256.again(d_cookie, &list_filename)
+            f256.req_ext = &d_ext
+            f256.req_extlen = 4
+            f256.args.directory.read.stream = d_stream
+            if f256.directory.Read()
+                return false
+            when f256.wait_answer() {
+                f256.event.directory.VOLUME -> void strings.copy(list_filename, list_volume)
+                f256.event.directory.FILE -> {
+                    if list_pattern == 0 or strings.pattern_match(list_filename, list_pattern) {
+                        list_blocks = mkword(d_ext[1], d_ext[0])
+                        return true
+                    }
+                }
+                f256.event.directory.FREE -> {
+                    list_free = mkword(d_ext[1], d_ext[0])
+                    if d_ext[2] != 0 or d_ext[3] != 0
+                        list_free = 65535
+                }
+                else -> return false
+            }
+        }
     }
 
     sub lf_end_list() {
         ; -- end an iterative file listing session (close channels).
+        if d_open {
+            d_open = false
+            iteration_in_progress = false
+            f256.again(d_cookie, 0)
+            f256.args.directory.close.stream = d_stream
+            if not f256.directory.Close()
+                void f256.wait_answer()
+        }
     }
 
 
-    ; ----- iterative file loader functions (uses the input io channel) -----
+    ; ----- iterative file loader functions -----
 
     sub f_open(uword filenameptr) -> bool {
         ; -- open a file for iterative reading with f_read
         ;    note: only a single iteration loop can be active at a time!
         ;    Returns true if the file is successfully opened and readable.
-        ;    No need to check status(), unlike f_open_w() !
-        ;    NOTE: the default input isn't yet set to this logical file, you must use reset_read_channel() to do this,
-        ;          if you're going to read from it yourself instead of using f_read()!
-
-        ubyte stream
-
-        ;f_close()
-
+        f_close()
+        f256.args.file.open.cookie = f256.request(0)
         f256.args.file.open.drive = drivenumber
         f256.args.file.open.fname = filenameptr
         f256.args.file.open.fname_len = strings.length(filenameptr)
         f256.args.file.open.mode = f256.args.file.open.READ
-        void, stream = f256.file.Open()
-        if_cs {
-            txt.print("f_open error")
+        bool failed
+        failed, r_stream = f256.file.Open()
+        if failed {
+            last_status = ST_NOT_READY
             return false
         }
-        txt.print("f_open carry clear: OK")
-
-        ; we need to loop polling events for open or error or whatever
-        ; need f256.event.waitany() or f256.event.waitfor(event_type)??
-
-
+        r_cookie = f256.req_cookie
+        r_name = filenameptr
+        if f256.wait_answer() != f256.event.file.OPENED {
+            ; not found, or an error: the kernel has closed the stream already
+            last_status = ST_NOT_FOUND
+            return false
+        }
+        r_open = true
+        r_eof = false
+        rpos = 0
+        rlen = 0
+        last_status = ST_OK
         return true
+    }
 
-        ; call open (get stream and status and return values?
-        ; if_cs -> error
-
-        ;cbm.SETNAM(strings.length(filenameptr), filenameptr)
-        ;cbm.SETLFS(READ_IO_CHANNEL, drivenumber, READ_IO_CHANNEL)     ; note: has to be Channel,x,Channel because otherwise f_seek doesn't work
-        ;void cbm.OPEN()          ; open 12,8,12,"filename"
-;        if_cc {
-;            reset_read_channel()
-;            if cbm.READST()==0 {
-;                iteration_in_progress = true
-;                void cbm.CHRIN()        ; read first byte to test for file not found
-;                if cbm.READST() & ~STATUS_EOF == 0 {
-;                    cbm.CLOSE(READ_IO_CHANNEL)           ; close file because we already consumed first byte
-;                    void cbm.OPEN()         ; re-open the file
-;                    cbm.CLRCHN()            ; reset default i/o channels
-;                    return true
-;                }
-;            }
-;        }
-;        f_close()
-;        cbm.CLOSE(READ_IO_CHANNEL)
-        return false
+    sub read_chunk(uword buf, ubyte count) -> ubyte {
+        ; -- one read request of at most count bytes; 0 at the end of the file or on an error
+        if r_eof
+            return 0
+        f256.again(r_cookie, buf)
+        f256.args.file.read.stream = r_stream
+        f256.args.file.read.buflen = count
+        if f256.file.Read() {
+            r_eof = true
+            return 0
+        }
+        when f256.wait_answer() {
+            f256.event.file.DATA -> return f256.req_count
+            f256.event.file.EOF -> r_eof = true
+            else -> {
+                r_eof = true
+                last_status = ST_READ_ERROR
+            }
+        }
+        return 0
     }
 
     sub f_read(uword bufferpointer, uword num_bytes) -> uword {
         ; -- read from the currently open file, up to the given number of bytes.
         ;    returns the actual number of bytes read.  (checks for End-of-file and error conditions)
-;        if not iteration_in_progress or num_bytes==0
-;            return 0
-;
-;        reset_read_channel()
-;        if num_bytes==1 {
-;            ; slightly optimized path for reading just a single byte
-;            @(bufferpointer) = cbm.CHRIN()
-;            cx16.r0L = cbm.READST()
-;            cbm.CLRCHN()            ; reset default i/o channels
-;            if cx16.r0L!=0 {
-;                f_close()
-;                if cx16.r0L & STATUS_EOF == 0
-;                    return 0
-;            }
-;            return 1
-;        }
-;
-;        list_blocks = 0     ; we reuse this variable for the total number of bytes read
-;        %asm {{
-;            lda  bufferpointer
-;            sta  P8ZP_SCRATCH_W1
-;            lda  bufferpointer+1
-;            sta  P8ZP_SCRATCH_W1+1
-;        }}
-;        while num_bytes!=0 {
-;            %asm {{
-;                jsr  cbm.CHRIN
-;                ldy  #0
-;                sta  (P8ZP_SCRATCH_W1),y
-;                inc  P8ZP_SCRATCH_W1
-;                bne  +
-;                inc  P8ZP_SCRATCH_W1+1
-;+
-;            }}
-;            list_blocks++
-;            cx16.r0L = cbm.READST()
-;            if_nz {
-;                f_close()
-;                cbm.CLRCHN()            ;  reset default i/o channels
-;                if cx16.r0L & STATUS_EOF !=0    ; eof?
-;                    return list_blocks   ; number of bytes read
-;                return 0  ; error.
-;            }
-;            num_bytes--
-;        }
-;        cbm.CLRCHN()            ; reset default i/o channels
-       return list_blocks  ; number of bytes read
+        if not r_open
+            return 0
+        uword total = 0
+        while num_bytes != 0 and rpos != rlen {
+            @(bufferpointer) = rbuf[rpos]
+            rpos++
+            bufferpointer++
+            total++
+            num_bytes--
+        }
+        while num_bytes != 0 {
+            ubyte want = 255
+            if num_bytes < 255
+                want = lsb(num_bytes)
+            ubyte got = read_chunk(bufferpointer, want)
+            if got == 0
+                break
+            bufferpointer += got
+            total += got
+            num_bytes -= got
+        }
+        return total
     }
 
     sub f_read_all(uword bufferpointer) -> uword {
         ; -- read the full rest of the file, returns number of bytes read.
         ;    It is assumed the file size is less than 64 K.
         ;    Usually you will just be using load() / load_raw() to read entire files!
-        if not iteration_in_progress
-            return 0
+        return f_read(bufferpointer, 65535)
+    }
 
-        reset_read_channel()
-        uword total_read = 0
-        ; while cbm.READST()==0 {
-        ;     cx16.r0 = f_read(bufferpointer, 256)
-        ;     if cx16.r0==0
-        ;         break
-        ;     total_read += cx16.r0
-        ;     bufferpointer += cx16.r0
-        ; }
-        ; cbm.CLRCHN()            ; reset default i/o channels
-        return total_read
+    uword rl_buf
+    ubyte rl_len
+    ubyte rl_status
+    bool rl_skip_lf = false
+
+    sub rl_fill() -> bool {
+        ; -- true when there is a byte at rbuf[rpos]
+        if rpos != rlen
+            return true
+        rpos = 0
+        rlen = read_chunk(&rbuf, len(rbuf))
+        return rlen != 0
+    }
+
+    sub rl_read() {
+        rl_len = 0
+        rl_status = 0
+        if r_open {
+            while rl_fill() {
+                ubyte c = rbuf[rpos]
+                rpos++
+                if rl_skip_lf {
+                    rl_skip_lf = false
+                    if c == 10
+                        continue
+                }
+                if c == 13
+                    rl_skip_lf = true
+                if c == 10 or c == 13 or c == 0
+                    break
+                rl_buf[rl_len] = c
+                rl_len++
+                if rl_len == 255
+                    break
+            }
+            if rl_skip_lf and rl_fill() and rbuf[rpos] == 10 {
+                rpos++
+                rl_skip_lf = false
+            }
+        }
+        rl_buf[rl_len] = 0
+        if not r_open or not rl_fill()
+            rl_status = STATUS_EOF
     }
 
     asmsub f_readline(uword bufptr @AY) clobbers(X) -> ubyte @Y, ubyte @A {
         ; Routine to read text lines from a text file. Lines must be less than 255 characters.
         ; Reads characters from the input file UNTIL a newline or return character, or 0 byte (likely EOF).
+        ; A line may end in LF, CR or CR LF.
         ; The line read will be 0-terminated in the buffer (and not contain the end of line character).
         ; The length of the line is returned in Y. Note that an empty line is okay and is length 0!
-        ; I/O error status should be checked by the caller itself via READST() routine.
-        ; The I/O error status byte is returned in A.
+        ; The I/O status byte is returned in A: 0, or STATUS_EOF when this was the last line.
         %asm {{
-;             sta  P8ZP_SCRATCH_W1
-;             sty  P8ZP_SCRATCH_W1+1
-;             jsr  reset_read_channel
-;             ldy  #0
-; _loop       jsr  cbm.CHRIN
-;             sta  (P8ZP_SCRATCH_W1),y
-;             beq  _end
-;             iny
-;             cmp  #$0a
-;             beq  _line_end
-;             cmp  #$0d
-;             bne  _loop
-; _line_end   dey     ; get rid of the trailing end-of-line char
-;             lda  #0
-;             sta  (P8ZP_SCRATCH_W1),y
-; _end        jsr  cbm.READST
-;             pha
-;             tya
-;             pha
-;             jsr  cbm.CLRCHN
-;             pla
-;             tay
-;             pla
+            sta  rl_buf
+            sty  rl_buf+1
+            jsr  rl_read
+            ldy  rl_len
+            lda  rl_status
             rts
         }}
+    }
+
+    sub f_seek(long position) -> bool {
+        ; -- go to a place in the file that is read (the SD card only).  Returns success.
+        ;    After the file's end was reached the kernel reads no more from it, so the file is
+        ;    opened again then: the name given to f_open must still be where it was.
+        if not r_open
+            return false
+        if r_eof and not f_open(r_name)
+            return false
+        f256.again(r_cookie, 0)
+        f256.args.file.seek.stream = r_stream
+        f256.args.file.seek.position = position
+        if f256.file.Seek()
+            return false
+        if f256.wait_answer() != f256.event.file.SEEK
+            return false
+        r_eof = false
+        rpos = 0
+        rlen = 0
+        return true
     }
 
     sub f_close() {
         ; -- end an iterative file loading session (close channels).
         ;    it is safe to call this multiple times, or when no file is open for reading.
-        if iteration_in_progress {
-            ; cbm.CLRCHN()
-            ; cbm.CLOSE(READ_IO_CHANNEL)
-            iteration_in_progress = false
+        if r_open {
+            r_open = false
+            f256.again(r_cookie, 0)
+            f256.args.file.close.stream = r_stream
+            if not f256.file.Close()
+                void f256.wait_answer()
         }
     }
 
 
-    ; ----- iterative file writing functions (uses write io channel) -----
+    ; ----- iterative file writing functions -----
 
     sub f_open_w(uword filenameptr) -> bool {
-        ; -- open a file for iterative writing with f_write
-        ;    WARNING: returns true if the open command was received by the device,
-        ;    but this can still mean the file wasn't successfully opened for writing!
-        ;    (for example, if it already exists). This is different than f_open()!
-        ;    To be 100% sure if this call was successful, you have to use status()
-        ;    and check the drive's status message!
-        ;    NOTE: the default output isn't yet set to this file, you must use reset_write_channel() to do this,
-        ;          if you're going to write to it yourself instead of using f_write()!
+        ; -- open a file for iterative writing with f_write.  A file of that name is replaced.
+        ;    Returns true when the file is open.
         f_close_w()
-
-        ; cbm.SETNAM(strings.length(filenameptr), filenameptr)
-        ; cbm.SETLFS(WRITE_IO_CHANNEL, drivenumber, 1)
-        ; void cbm.OPEN()             ; open 13,8,1,"filename"
-        ; if_cc {
-        ;     if cbm.READST()==0 {
-        ;         write_iteration_in_progress = true
-        ;         cbm.CLRCHN()            ; reset default i/o channels
-        ;         return true
-        ;     }
-        ; }
-        ; cbm.CLOSE(WRITE_IO_CHANNEL)
-        f_close_w()
-        return false
+        f256.args.file.open.cookie = f256.request(0)
+        f256.args.file.open.drive = drivenumber
+        f256.args.file.open.fname = filenameptr
+        f256.args.file.open.fname_len = strings.length(filenameptr)
+        f256.args.file.open.mode = f256.args.file.open.WRITE
+        bool failed
+        failed, w_stream = f256.file.Open()
+        if failed {
+            last_status = ST_NOT_READY
+            return false
+        }
+        w_cookie = f256.req_cookie
+        if f256.wait_answer() != f256.event.file.OPENED {
+            last_status = ST_WRITE_ERROR
+            return false
+        }
+        w_open = true
+        write_iteration_in_progress = true
+        last_status = ST_OK
+        return true
     }
 
     sub f_write(uword bufferpointer, uword num_bytes) -> bool {
         ; -- write the given number of bytes to the currently open file
         ;    you can call this multiple times to append more data
-        ; if num_bytes!=0 {
-        ;     reset_write_channel()
-        ;     repeat num_bytes {
-        ;         cbm.CHROUT(@(bufferpointer))
-        ;         bufferpointer++
-        ;     }
-        ;     cx16.r0L = cbm.READST()
-        ;     cbm.CLRCHN()            ; reset default i/o channels
-        ;     return cx16.r0L==0
-        ; }
+        if not w_open
+            return false
+        while num_bytes != 0 {
+            ubyte want = 255
+            if num_bytes < 255
+                want = lsb(num_bytes)
+            f256.again(w_cookie, 0)
+            f256.args.file.write.stream = w_stream
+            f256.args.file.write.buf = bufferpointer
+            f256.args.file.write.buflen = want
+            if f256.file.Write() or f256.wait_answer() != f256.event.file.WROTE or f256.req_count == 0 {
+                last_status = ST_WRITE_ERROR
+                return false
+            }
+            bufferpointer += f256.req_count
+            num_bytes -= f256.req_count
+        }
         return true
     }
 
     sub f_close_w() {
         ; -- end an iterative file writing session (close channels).
-        ;    it is safe to call this multiple times, or when no file is open for reading.
-        ; if write_iteration_in_progress {
-        ;     cbm.CLRCHN()
-        ;     cbm.CLOSE(WRITE_IO_CHANNEL)
-        ;     write_iteration_in_progress = false
-        ; }
+        ;    it is safe to call this multiple times, or when no file is open for writing.
+        if w_open {
+            w_open = false
+            write_iteration_in_progress = false
+            f256.again(w_cookie, 0)
+            f256.args.file.close.stream = w_stream
+            if not f256.file.Close()
+                void f256.wait_answer()
+        }
     }
 
 
     ; ---- other functions ----
 
     sub status() -> uword {
-        ; -- retrieve the disk drive's current status message
-
-; TODO this doesn't seem to work reliably, sometimes READST returns 128 when the drive is just fine
-;        str device_not_present_error = "device not present #xx"
-;        if cbm.READST()==128 {
-;            device_not_present_error[len(device_not_present_error)-2] = 0
-;            void strings.copy(conv.str_ub(drivenumber), &device_not_present_error+len(device_not_present_error)-2)
-;            return device_not_present_error
-;        }
-
-;         uword messageptr = &list_filename
-;         cbm.SETNAM(0, list_filename)
-;         cbm.SETLFS(15, drivenumber, 15)
-;         void cbm.OPEN()          ; open 15,8,15
-;         if_cs
-;             goto io_error
-;         void cbm.CHKIN(15)        ; use #15 as input channel
-
-;         while cbm.READST()==0 {
-;             cx16.r5L = cbm.CHRIN()
-;             if cx16.r5L=='\r' or cx16.r5L=='\n'
-;                 break
-;             @(messageptr) = cx16.r5L
-;             messageptr++
-;         }
-;         @(messageptr) = 0
-
-; done:
-;         cbm.CLOSE(15)
-;         cbm.CLRCHN()        ; restore default i/o devices
-;         return list_filename
-
-; io_error:
-;         list_filename = "io error"
-;         goto done
-        return $0000
+        ; -- the result of the last operation, as text (the kernel has no message of its own)
+        when last_status {
+            ST_OK -> return "00, ok,00,00"
+            ST_NOT_FOUND -> return "62,file not found,00,00"
+            ST_READ_ERROR -> return "20,read error,00,00"
+            ST_WRITE_ERROR -> return "25,write error,00,00"
+            else -> return "74,drive not ready,00,00"
+        }
     }
 
-    ; similar to above, but instead of fetching the entire string, it only fetches the status code and returns it as ubyte
-    ; in case of IO error, returns 255 (CBM-DOS itself is physically unable to return such a value)
     sub status_code() -> ubyte {
-;         if cbm.READST()==128 {
-;             return 255
-;         }
-
-;         cbm.SETNAM(0, list_filename)
-;         cbm.SETLFS(15, drivenumber, 15)
-;         void cbm.OPEN()          ; open 15,8,15
-;         if_cs
-;             goto io_error
-;         void cbm.CHKIN(15)        ; use #15 as input channel
-
-;         list_filename[0] = cbm.CHRIN()
-;         list_filename[1] = cbm.CHRIN()
-;         list_filename[2] = 0
-
-;         while cbm.READST()==0 {
-;             void cbm.CHRIN()
-;         }
-
-;         cbm.CLRCHN()        ; restore default i/o devices
-;         cbm.CLOSE(15)
-;         return conv.str2ubyte(list_filename)
-
-; io_error:
-;         cbm.CLRCHN()
-;         cbm.CLOSE(15)
-        return 255
+        ; -- the result of the last operation: 0 = ok, 62 = not found, 20 = read error,
+        ;    25 = write error, 74 = no such drive (or the kernel has no stream left)
+        return last_status
     }
 
     sub save(uword filenameptr, uword start_address, uword savesize) -> bool {
-        ; cbm.SETNAM(strings.length(filenameptr), filenameptr)
-        ; cbm.SETLFS(1, drivenumber, 0)
-        ; uword @shared end_address = start_address + savesize
-        ; cx16.r0L = 0
-
-        ; %asm {{
-        ;     lda  start_address
-        ;     sta  P8ZP_SCRATCH_W1
-        ;     lda  start_address+1
-        ;     sta  P8ZP_SCRATCH_W1+1
-        ;     lda  #<P8ZP_SCRATCH_W1
-        ;     ldx  end_address
-        ;     ldy  end_address+1
-        ;     jsr  cbm.SAVE
-        ;     php
-        ;     plp
-        ; }}
-
-        ; if_cc
-        ;     cx16.r0L = cbm.READST()==0 as ubyte
-
-        return cx16.r0L as bool
+        ; -- save memory as a file that begins with the two bytes of its address
+        if not f_open_w(filenameptr)
+            return false
+        uword @nozp header = start_address
+        bool ok = f_write(&header, 2) and f_write(start_address, savesize)
+        f_close_w()
+        return ok
     }
 
-    ; Use kernal LOAD routine to load the given program file in memory.
-    ; This is similar to Basic's  LOAD "filename",drive  /  LOAD "filename",drive,1
+    sub save_raw(uword filenameptr, uword start_address, uword savesize) -> bool {
+        ; -- save memory as a file, with nothing before it
+        if not f_open_w(filenameptr)
+            return false
+        bool ok = f_write(start_address, savesize)
+        f_close_w()
+        return ok
+    }
+
+    ; Load a file that begins with the two bytes of its address.
     ; If you don't give an address_override, the location in memory is taken from the 2-byte file header.
     ; If you specify a custom address_override, the first 2 bytes in the file are ignored
     ; and the rest is loaded at the given location in memory.
     ; Returns the end load address+1 if successful or 0 if a load error occurred.
     sub load(uword filenameptr, uword address_override) -> uword {
-;         cbm.SETNAM(strings.length(filenameptr), filenameptr)
-;         ubyte secondary = 1
-;         cx16.r1 = 0
-;         if address_override!=0
-;             secondary = 0
-;         cbm.SETLFS(1, drivenumber, secondary)
-;         %asm {{
-;             lda  #0
-;             ldx  address_override
-;             ldy  address_override+1
-;             jsr  cbm.LOAD
-;             bcs  +
-;             stx  cx16.r1
-;             sty  cx16.r1+1
-; +
-;         }}
-
-        return cx16.r1
+        if not f_open(filenameptr)
+            return 0
+        uword @nozp header
+        if f_read(&header, 2) != 2 {
+            f_close()
+            return 0
+        }
+        if address_override != 0
+            header = address_override
+        header += f_read(header, 65535 - header)
+        f_close()
+        if last_status != ST_OK
+            return 0
+        return header
     }
 
     ; Identical to load(), but DOES INCLUDE the first 2 bytes in the file.
     ; No program header is assumed in the file. Everything is loaded.
-    ; See comments on load() for more details.
     sub load_raw(uword filenameptr, uword start_address) -> uword {
-        ; read the 2 header bytes separately to skip them
         if not f_open(filenameptr)
             return 0
-        cx16.r1 = f_read(start_address, 2)
+        start_address += f_read(start_address, 65535 - start_address)
         f_close()
-        if cx16.r1!=2
+        if last_status != ST_OK
             return 0
-        start_address += 2
-        return load(filenameptr, start_address)
+        return start_address
     }
 
     ; Load a prog8 compiled library binary blob at the given location into memory.
@@ -489,37 +550,54 @@ diskio {
         return load(libnameptr, libaddress)
     }
 
+    sub name_request(uword nameptr) {
+        ; the arguments that Delete, MkDir and RmDir share
+        f256.args.file.delete.cookie = f256.request(0)
+        f256.args.file.delete.drive = drivenumber
+        f256.args.file.delete.fname = nameptr
+        f256.args.file.delete.fname_len = strings.length(nameptr)
+    }
+
+    sub name_answer(bool failed, ubyte expected) {
+        last_status = ST_OK
+        if failed
+            last_status = ST_NOT_READY
+        else if f256.wait_answer() != expected
+            last_status = ST_NOT_FOUND
+    }
 
     sub delete(uword filenameptr) {
-        ; ; -- delete a file on the drive
-        ; list_filename[0] = 's'
-        ; list_filename[1] = ':'
-        ; ubyte flen = strings.copy(filenameptr, &list_filename+2)
-        ; cbm.SETNAM(flen+2, list_filename)
-        ; cbm.SETLFS(1, drivenumber, 15)
-        ; void cbm.OPEN()
-        ; cbm.CLRCHN()
-        ; cbm.CLOSE(1)
+        ; -- delete a file on the drive
+        name_request(filenameptr)
+        name_answer(f256.file.Delete(), f256.event.file.DELETED)
     }
 
     sub rename(uword oldfileptr, uword newfileptr) {
-        ; ; -- rename a file on the drive
-        ; list_filename[0] = 'r'
-        ; list_filename[1] = ':'
-        ; ubyte flen_new = strings.copy(newfileptr, &list_filename+2)
-        ; list_filename[flen_new+2] = '='
-        ; ubyte flen_old = strings.copy(oldfileptr, &list_filename+3+flen_new)
-        ; cbm.SETNAM(3+flen_new+flen_old, list_filename)
-        ; cbm.SETLFS(1, drivenumber, 15)
-        ; void cbm.OPEN()
-        ; cbm.CLRCHN()
-        ; cbm.CLOSE(1)
+        ; -- rename a file on the drive.  The new name is a name, not a path: the file stays where it is.
+        f256.args.file.rename.cookie = f256.request(0)
+        f256.args.file.rename.drive = drivenumber
+        f256.args.file.rename.old = oldfileptr
+        f256.args.file.rename.old_len = strings.length(oldfileptr)
+        f256.args.file.rename.new = newfileptr
+        f256.args.file.rename.new_len = strings.length(newfileptr)
+        name_answer(f256.file.Rename(), f256.event.file.RENAMED)
+    }
+
+    sub mkdir(uword nameptr) {
+        ; -- make a directory (not on every IEC device)
+        name_request(nameptr)
+        name_answer(f256.directory.MkDir(), f256.event.directory.CREATED)
+    }
+
+    sub rmdir(uword nameptr) {
+        ; -- remove a directory (not on every IEC device)
+        name_request(nameptr)
+        name_answer(f256.directory.RmDir(), f256.event.directory.DELETED)
     }
 
     sub exists(str filename) -> bool {
         ; -- returns true if the given file exists on the disk, otherwise false
         ;    DON'T use this if you already have a file open with f_open!
-        ;    NOTE: doesn't clear the dos error status and message, you'll have to read/clear that yourself (with status() for example)
         if f_open(filename) {
             f_close()
             return true
@@ -528,29 +606,17 @@ diskio {
     }
 
     sub send_command(uword commandptr) {
-        ; ; -- send a dos command to the drive
-        ; cbm.SETNAM(strings.length(commandptr), commandptr)
-        ; cbm.SETLFS(15, drivenumber, 15)
-        ; void cbm.OPEN()
-        ; cbm.CLRCHN()
-        ; cbm.CLOSE(15)
+        ; -- there is no command channel: nothing happens
     }
 
     sub get_loadaddress(str filename) -> uword {
-        ; get the load adress from a PRG file (usually $0801 but it can be different)
-
-        ; cbm.SETNAM(strings.length(filename), filename)
-        ; cbm.SETLFS(READ_IO_CHANNEL, drivenumber, READ_IO_CHANNEL)
-        ; void cbm.OPEN()          ; open 12,8,12,"filename"
-        ; cx16.r0 = 0
-        ; if_cc {
-        ;     void cbm.CHKIN(READ_IO_CHANNEL)
-        ;     cx16.r0L = cbm.CHRIN()
-        ;     cx16.r0H = cbm.CHRIN()
-        ;     if cbm.READST()!=0
-        ;         cx16.r0 = 0
-        ; }
-        ; cbm.CLOSE(READ_IO_CHANNEL)
-        return cx16.r0
+        ; -- the address in the first two bytes of a file, 0 when it cannot be read
+        uword @nozp address = 0
+        if f_open(filename) {
+            if f_read(&address, 2) != 2
+                address = 0
+            f_close()
+        }
+        return address
     }
 }

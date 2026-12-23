@@ -147,23 +147,46 @@ _allzero    lda  #'0'
         print(conv.str_l(value))
     }
 
-    asmsub  input_chars  (^^ubyte buffer @ AY) clobbers(A) -> ubyte @ Y  {
-        ; ---- Input a string (max. 80 chars) from the keyboard, in PETSCII encoding.
-        ;      Returns length in Y. (string is terminated with a 0 byte as well)
-        ;      It assumes the keyboard is selected as I/O channel!
+    uword input_buffer
+    ubyte input_length
 
+    sub input_line() {
+        input_length = 0
+        repeat {
+            ubyte c = f256.key_wait()
+            when c {
+                13 -> break
+                8 -> {
+                    if input_length != 0 and f256.screen_col != 0 {
+                        input_length--
+                        f256.screen_col--
+                        f256.chrout(' ')
+                        f256.screen_col--
+                    }
+                }
+                else -> {
+                    if c >= 32 and c < 127 and input_length < 80 and f256.screen_col < f256.screen_width - 1 {
+                        input_buffer[input_length] = c
+                        input_length++
+                        f256.chrout(c)
+                    }
+                }
+            }
+        }
+        input_buffer[input_length] = 0
+    }
+
+    asmsub  input_chars  (^^ubyte buffer @ AY) clobbers(A) -> ubyte @ Y  {
+        ; ---- Input a string (max. 80 chars, and no further than the end of the screen's line)
+        ;      from the keyboard, until Enter.  What is typed is shown; Backspace takes a character back.
+        ;      Returns length in Y. (string is terminated with a 0 byte as well)
         %asm {{
-            sta  P8ZP_SCRATCH_W1
-            sty  P8ZP_SCRATCH_W1+1
-            ldy  #0				; char counter = 0
--           jsr  cbm.CHRIN
-            cmp  #$0d			; return (ascii 13) pressed?
-            beq  +				; yes, end.
-            sta  (P8ZP_SCRATCH_W1),y	; else store char in buffer
-            iny
-            bne  -
-+           lda  #0
-            sta  (P8ZP_SCRATCH_W1),y	; finish string with 0 byte
+            sta  input_buffer
+            sty  input_buffer+1
+            phx
+            jsr  input_line
+            plx
+            ldy  input_length
             rts
         }}
     }

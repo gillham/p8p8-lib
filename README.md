@@ -104,7 +104,8 @@ nothing more is claimed for those.
 | `c64`, `c128`, `cx16`, `pet32` | programs built by p8p8 are compared with the reference compiler's in emulators (C64, X16), and real programs have been run on all four |
 | `plus4` | the Commodore Plus/4 (and a C16 or C116 with 64 KB): a real program (a game) built by p8p8 has been run on it, and the test programs leave the screen in VICE that they leave on the C64 (`make plus4cmp`).  A program runs with the ROMs there and so ends below `$8000`: one that reaches past it is refused.  `txt.color` and the others take the C64's sixteen colours, for each the TED's nearest (`plus4.color_table`; `txt.setclr2` takes the TED's own byte).  `sys.set_irq` gives a handler once a frame and `sys.set_rasterirq` one at its raster line, with the KERNAL's clock and keyboard going on when the handler hands on.  `plus4.banks(0)` reads the RAM below the ROMs (interrupts off, no KERNAL meanwhile).  The keyboard scanner is there (`keyboard`).  No floats and no `xmem` yet |
 | `plus4ram` | the Plus/4 for a program that is too long for `plus4` (28 KB): it runs with the ROMs switched out and has the memory up to `$fd00`, about 59 KB.  The library is `plus4`'s, unchanged for the program: a call of the KERNAL goes through an entry in the RAM that selects the ROM for it (about 70 cycles more a call), and the interrupt comes to the KERNAL's handler and to the library's as on `plus4`.  Not there: `PRIMM`, a BRK into the monitor, an interrupt handler put in `CINV` without the library, and `plus4.banks(1)` from code above `$8000`.  A machine without 64 KB says so and returns to BASIC.  The test programs leave the screen that they leave on the C64 (`make plus4ramcmp`), with one that has the library above `$8000`; run in VICE only |
-| `vic20plus8`, `mega65`, `f256`, `gametank` | a real program (a game) built by p8p8 has been run on each |
+| `f256` | the Foenix F256K and F256K2 with a 65C02, under the TinyCore MicroKernel: a real program (a game) built by p8p8 has been run on it, and the test programs print in MAME's F256K what they print on the host (`make f256cmp`).  The kernel answers with events; the library takes them in one place (`f256.poll`), so keys, `diskio` (the SD card: files, lines, seek, the directory, directories), the clock and `sys.wait` work as on the other machines, and a program can have every event too.  See [docs/f256_sdk.md](docs/f256_sdk.md).  No floats, `keyboard`, `xmem`, graphics or sound yet; the new parts were run in MAME only |
+| `vic20plus8`, `mega65`, `gametank` | a real program (a game) built by p8p8 has been run on each |
 | `llvm64` | p8p8 itself is built for it; compared with the reference compiler on macOS, Linux and Windows |
 | `llvm32`, `llvm16` | test programs compared with the reference compiler (WebAssembly, the llvm-mos simulator and the C64) |
 | `virtual` | test programs compared in the reference compiler's virtual machine |
@@ -151,7 +152,7 @@ nothing more is claimed for those.
 - `sys.entropy()` in every `targets/*/syslib.p8`: a `uword` to seed the
   random generator with, another one at every call, mixed from what the
   machine has that changes (raster line, timers, clocks; the comment at
-  each says what).  On `f256`, `rp6502`, `w65c816sxb`, `qemu68k` and
+  each says what).  On `rp6502`, `w65c816sxb`, `qemu68k` and
   `virtual` there is nothing to take, and the numbers are the same at
   every start; on the Apple II they are until a key was read.  The two
   Amigas use upstream's `syslib.p8` and do not have it.

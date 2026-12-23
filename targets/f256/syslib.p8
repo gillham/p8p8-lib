@@ -1,64 +1,83 @@
-; Prog8 definitions for the Foenix F256x
+; Prog8 definitions for the Foenix F256K / F256K2 (and the Jr.) with the TinyCore MicroKernel
 
 %option no_symbol_prefixing, ignore_unused
 
-; compatiblity layer
+; compatibility layer: the Commodore names that programs for several machines use
 cbm {
 %option no_symbol_prefixing, ignore_unused
 
-    ; dumb hack to make some code compile.
-    ; TODO: figure out how the kernel clock works, not just
-    ; reading the RTC hardware
-    ubyte TIME_LO = $00
+    ; the low byte of the clock (f256.jiffies), as it was at the last f256.poll() or cbm.RDTIM16()
+    alias TIME_LO = f256.time_lo
 
-    ;
-    ; Only reads keys right now.
-    ;
     asmsub CHRIN() -> ubyte @A {
+        ; -- waits for a key and returns it (no line editing, no echo).  Other events are filed, not lost.
         %asm {{
--           stz f256.event.type         ; invalidate existing event type
-            jsr f256.event.NextEvent
-            lda f256.event.type
-            cmp #f256.event.key.PRESSED
-            bne -
-            lda f256.event.key.ascii    ; return upper or lower ASCII
+            phx
+            phy
+            jsr  f256.key_wait
+            ply
+            plx
+            cmp  #0
             rts
         }}
-}
+    }
 
-    ; I though the alias was working but it isn't.
-    ;alias CHROUT = f256.chrout
     asmsub CHROUT(ubyte character @ A) {
         %asm {{
             jmp f256.chrout
         }}
     }
 
-    ; TODO: set carry properly?
-    ; TODO: on CBM any device other than keyboard or RS-232 should jump to CHRIN
     asmsub GETIN() -> bool @Pc, ubyte @A {
+        ; -- a key if one was pressed (carry clear), else 0 with carry set.  Never waits.
         %asm {{
--           stz f256.event.type         ; invalidate previous event type
-            lda f256.event.pending      ; return zero if no pending event
-            cmp #$ff                    ; $ff == no events pending
-            beq +                       ; done.
-            jsr f256.event.NextEvent
-            lda f256.event.type
-            cmp #f256.event.key.PRESSED
-            bne -
-            ;lda f256.event.key.raw     ; return key id / scan code? (case issue?)
-            lda f256.event.key.ascii    ; return upper or lower ASCII
-            clc                         ; clear carry when returning character
-            rts                         ; return ascii key
-+           sec                         ; set carry when no character returned
-            lda #0                      ; return zero if no key
+            phx
+            phy
+            jsr  f256.key_get
+            ply
+            plx
+            cmp  #1         ; carry set when A is 0
+            bcc  +
+            clc
             rts
-    }}
-}
++           sec
+            rts
+        }}
+    }
 
     inline asmsub GETIN2() -> ubyte @A {
         %asm {{
             jsr  cbm.GETIN
+        }}
+    }
+
+    asmsub RDTIM() -> ubyte @A, ubyte @X, ubyte @Y {
+        ; -- the clock in 1/60 s (the kernel's frame counter, counted on): A = low, X = middle, Y = high byte
+        %asm {{
+            jsr  f256.clock_update
+            lda  f256.jiffies
+            ldx  f256.jiffies+1
+            ldy  f256.jiffies_hi
+            rts
+        }}
+    }
+
+    asmsub RDTIM16() -> uword @AY {
+        ; -- the low 16 bits of the clock
+        %asm {{
+            jsr  f256.clock_update
+            lda  f256.jiffies
+            ldy  f256.jiffies+1
+            rts
+        }}
+    }
+
+    asmsub SETTIM(ubyte low @A, ubyte middle @X, ubyte high @Y) {
+        %asm {{
+            sta  f256.jiffies
+            stx  f256.jiffies+1
+            sty  f256.jiffies_hi
+            rts
         }}
     }
 }
@@ -172,6 +191,39 @@ _rows       .word  f256.Screen + range(0, 4800, 40)
         }}
     }
 
+    asmsub clear_text() clobbers(A,X,Y) {
+        ; -- the text screen empty in the current colour, the cursor at the top left
+        %asm {{
+            lda  f256.io_ctrl
+            pha
+            lda  #2
+            sta  f256.io_ctrl       ; the characters
+            lda  #' '
+            jsr  _fill
+            lda  #3
+            sta  f256.io_ctrl       ; the colours
+            lda  screen_color
+            jsr  _fill
+            pla
+            sta  f256.io_ctrl
+            stz  screen_row
+            stz  screen_col
+            rts
+_fill       stz  P8ZP_SCRATCH_W1
+            ldx  #>f256.Screen
+            stx  P8ZP_SCRATCH_W1+1
+            ldx  #19                ; 80 x 60 in 19 pages
+            ldy  #0
+-           sta  (P8ZP_SCRATCH_W1),y
+            iny
+            bne  -
+            inc  P8ZP_SCRATCH_W1+1
+            dex
+            bne  -
+            rts
+        }}
+    }
+
     ;
     ; implement here so chrout can work without importing textio.
     ;
@@ -222,10 +274,16 @@ _rows       .word  f256.Screen + range(0, 4800, 40)
         }}
     }
 
-    ; kernel functions
-    extsub $ff0c = Yield()
+    ; ---- the MicroKernel ----
+    ; A kernel call takes its arguments from f256.args (the page zero block $f0-$ff), keeps X and Y,
+    ; and returns with the carry set when it could not be started.  What it did arrives later as an
+    ; event.  Each extsub below gives the carry as its bool: true is "failed".
+    ; (Addresses and layout: the kernel's api.asm.)
 
-    ; args
+    extsub $ff0c = Yield()                      ; give the kernel time; never needed
+    extsub $ff14 = RunBlock() -> bool @Pc       ; args.run.block_id; returns only when it failed
+    extsub $ff18 = RunNamed() -> bool @Pc       ; args.buf, args.buflen: the name; returns only when it failed
+
     sub args() {
         &uword ext        = $00f8
         &ubyte extlen     = $00fa
@@ -234,10 +292,105 @@ _rows       .word  f256.Screen + range(0, 4800, 40)
         &uword ptr        = $00fe
 
         sub events() {
+            &uword dest    = $00f0
             &ubyte pending = $00f2
-
         }
-
+        sub run() {
+            &ubyte block_id = $00f3
+        }
+        sub fs() {
+            sub mkfs() {
+                &ubyte drive     = $00f3
+                &ubyte cookie    = $00f4
+                &uword label     = $00fb
+                &ubyte label_len = $00fd
+            }
+        }
+        sub file() {
+            sub open() {
+                const ubyte READ  = 0
+                const ubyte WRITE = 1
+                const ubyte END   = 2       ; append: the kernel does not do it yet
+                &ubyte drive     = $00f3    ; 0 = SD card, 1 = IEC #8, 2 = IEC #9
+                &ubyte cookie    = $00f4
+                &ubyte mode      = $00f5
+                &uword fname     = $00fb
+                &ubyte fname_len = $00fd
+            }
+            sub read() {
+                &ubyte stream = $00f3
+                &ubyte buflen = $00f4
+            }
+            sub write() {
+                &ubyte stream = $00f3
+                &uword buf    = $00fb
+                &ubyte buflen = $00fd
+            }
+            sub seek() {
+                &ubyte stream   = $00f3
+                &long  position = $00f4
+            }
+            sub close() {
+                &ubyte stream = $00f3
+            }
+            sub rename() {
+                &ubyte drive   = $00f3
+                &ubyte cookie  = $00f4
+                &uword old     = $00fb
+                &ubyte old_len = $00fd
+                &uword new     = $00f8      ; a name, not a path
+                &ubyte new_len = $00fa
+            }
+            sub delete() {
+                &ubyte drive     = $00f3
+                &ubyte cookie    = $00f4
+                &uword fname     = $00fb
+                &ubyte fname_len = $00fd
+            }
+        }
+        sub directory() {
+            sub open() {
+                &ubyte drive    = $00f3
+                &ubyte cookie   = $00f4
+                &uword path     = $00fb
+                &ubyte path_len = $00fd
+            }
+            sub read() {
+                &ubyte stream = $00f3
+                &ubyte buflen = $00f4
+            }
+            sub close() {
+                &ubyte stream = $00f3
+            }
+            sub mkdir() {
+                &ubyte drive    = $00f3
+                &ubyte cookie   = $00f4
+                &uword path     = $00fb
+                &ubyte path_len = $00fd
+            }
+            sub rmdir() {
+                &ubyte drive    = $00f3
+                &ubyte cookie   = $00f4
+                &uword path     = $00fb
+                &ubyte path_len = $00fd
+            }
+        }
+        sub display() {
+            &ubyte x      = $00f3
+            &ubyte y      = $00f4
+            &uword text   = $00fb
+            &uword color  = $00f8
+            &ubyte buflen = $00fd
+        }
+        sub net() {
+            &uword socket    = $00fb
+            &uword src_port  = $00f3
+            &uword dest_port = $00f5
+            &ubyte[4] dest_ip = $00f7
+            &ubyte accepted  = $00f3
+            &uword buf       = $00f8
+            &ubyte buflen    = $00fa
+        }
         sub timer() {
             const ubyte QUERY = 128
             const ubyte FRAMES = 0
@@ -248,34 +401,33 @@ _rows       .word  f256.Screen + range(0, 4800, 40)
         }
     }
 
-    ; kernel event calls & event types
+    ; the event that NextEvent copied, and the kinds there are
     sub event() {
         &uword dest             = $00f0
-        &ubyte pending          = $00f2
+        &ubyte pending          = $00f2   ; 0 = none; counts down from 0, so negative = some
         &ubyte[8] packet        = $00e8   ; 8-byte buffer in ZP for kernel events.
 
-        ; event buffer fields
         &ubyte type             = &packet   ; event type (definitions below)
         &ubyte buf              = &packet+1 ; page id or zero
         &ubyte ext              = &packet+2 ; page id or zero
 
-        ; kernel event calls
-        extsub $ff00 = NextEvent()  ; Copy next event to application buffer.
-        extsub $ff04 = ReadData()   ; Copy primary bulk event data to application.
-        extsub $ff08 = ReadExt()    ; Copy secondary bulk event data to application.
+        extsub $ff00 = NextEvent()  ; Copy next event to application buffer; carry set = there was none.
+        extsub $ff04 = ReadData()   ; Copy primary bulk event data to args.buf (args.buflen bytes, 0 = 256).
+        extsub $ff08 = ReadExt()    ; Copy secondary bulk event data, likewise.
 
         sub init() {
             f256.event.dest = &f256.event.packet
         }
 
-        ; event type definitions
-        const uword reserved        = $00 ; $01
-        const uword deprecated      = $02 ; $03
-        const uword JOYSTICK        = $04 ; $05 ; game controller changes
-        const uword DEVICE          = $06 ; $07 ; device added or removed
+        const ubyte JOYSTICK        = $04 ; game controller changes
+        const ubyte DEVICE          = $06 ; device added or removed
+        sub joystick() {
+            &ubyte joy0             = &packet+3
+            &ubyte joy1             = &packet+4
+        }
         sub key() {
-            const uword PRESSED     = $08 ; $09
-            const uword RELEASED    = $0a ; $0b
+            const ubyte PRESSED     = $08
+            const ubyte RELEASED    = $0a
             &ubyte keyboard         = &packet+3 ; keyboard id
             &ubyte raw              = &packet+4 ; raw key id/code
             &ubyte ascii            = &packet+5 ; ASCII value
@@ -283,67 +435,332 @@ _rows       .word  f256.Screen + range(0, 4800, 40)
             const ubyte META        = $80       ; meta key no ASCII value
         }
         sub mouse() {
-            const uword DELTA       = $0c ; $0d
-            const uword CLICKS      = $0e ; $0f
+            const ubyte DELTA       = $0c
+            const ubyte CLICKS      = $0e
+            &ubyte x                = &packet+3 ; DELTA: movement since the last one (signed)
+            &ubyte y                = &packet+4
+            &ubyte z                = &packet+5
+            &ubyte buttons          = &packet+6 ; bit 0 inner, 1 middle, 2 outer
+            &ubyte inner            = &packet+3 ; CLICKS: counts
+            &ubyte middle           = &packet+4
+            &ubyte outer            = &packet+5
         }
         sub block() {
-            const uword NAME        = $10 ; $11
-            const uword SIZE        = $12 ; $13
-            const uword DATA        = $14 ; $15 ; read request succeeded
-            const uword WROTE       = $16 ; $17 ; write request completed
-            const uword FORMATTED   = $18 ; $19 ; low-level format completed
-            const uword ERROR       = $1a ; $1b
+            const ubyte NAME        = $10
+            const ubyte SIZE        = $12
+            const ubyte DATA        = $14 ; read request succeeded
+            const ubyte WROTE       = $16 ; write request completed
+            const ubyte FORMATTED   = $18 ; low-level format completed
+            const ubyte ERROR       = $1a
         }
         sub fs() {
-            const uword SIZE        = $1c ; $1d
-            const uword CREATED     = $1e ; $1f
-            const uword CHECKED     = $20 ; $21
-            const uword DATA        = $22 ; $23 ; read request succeeded
-            const uword WROTE       = $24 ; $25 ; write request completed
-            const uword ERROR       = $26 ; $27
+            const ubyte SIZE        = $1c
+            const ubyte CREATED     = $1e
+            const ubyte CHECKED     = $20
+            const ubyte DATA        = $22 ; read request succeeded
+            const ubyte WROTE       = $24 ; write request completed
+            const ubyte ERROR       = $26
         }
         sub file() {
-            const uword NOT_FOUND   = $28 ; $29 ; file was not found
-            const uword OPENED      = $2a ; $2b ; file successfully opened
-            const uword DATA        = $2c ; $2d ; read request succeeded
-            const uword WROTE       = $2e ; $2f ; write request completed
-            const uword EOF         = $30 ; $31 ; all file data has been read
-            const uword CLOSED      = $32 ; $33 ; close request completed
-            const uword RENAMED     = $34 ; $35 ; renamed request completed
-            const uword DELETED     = $36 ; $37 ; delete request completed
-            const uword ERROR       = $38 ; $39 ; error occurred, close file if opened
-            const uword SEEK        = $3a ; $3b ; seek request completed
+            const ubyte NOT_FOUND   = $28 ; file was not found
+            const ubyte OPENED      = $2a ; file successfully opened
+            const ubyte DATA        = $2c ; read request succeeded
+            const ubyte WROTE       = $2e ; write request completed
+            const ubyte EOF         = $30 ; all file data has been read
+            const ubyte CLOSED      = $32 ; close request completed
+            const ubyte RENAMED     = $34 ; renamed request completed
+            const ubyte DELETED     = $36 ; delete request completed
+            const ubyte ERROR       = $38 ; error occurred; the kernel has closed the stream
+            const ubyte SEEK        = $3a ; seek request completed
+            &ubyte stream           = &packet+3
+            &ubyte cookie           = &packet+4
+            &ubyte requested        = &packet+5 ; DATA, WROTE: bytes asked for
+            &ubyte read             = &packet+6 ; DATA: bytes there are (fetch them with ReadData)
+            &ubyte wrote            = &packet+6 ; WROTE: bytes written
         }
         sub directory() {
-            const uword OPENED      = $3c ; $3d ; directory open succeeded
-            const uword VOLUME      = $3e ; $3f ; volume record found
-            const uword FILE        = $40 ; $41 ; file record found
-            const uword FREE        = $42 ; $43 ; file-system free-space record found
-            const uword EOF         = $44 ; $45 ; all data read
-            const uword CLOSED      = $46 ; $47 ; directory file closed
-            const uword ERROR       = $48 ; $49 ; error occurred, close if opened
-            const uword CREATED     = $4a ; $4b ; directory created
-            const uword DELETED     = $4a ; $4b ; directory deleted
+            const ubyte OPENED      = $3c ; directory open succeeded
+            const ubyte VOLUME      = $3e ; volume record found
+            const ubyte FILE        = $40 ; file record found
+            const ubyte FREE        = $42 ; file-system free-space record found
+            const ubyte EOF         = $44 ; all data read
+            const ubyte CLOSED      = $46 ; directory file closed
+            const ubyte ERROR       = $48 ; error occurred, close if opened
+            const ubyte CREATED     = $4a ; directory created
+            const ubyte DELETED     = $4c ; directory deleted
+            &ubyte stream           = &packet+3
+            &ubyte cookie           = &packet+4
+            &ubyte length           = &packet+5 ; VOLUME, FILE: length of the name (ReadData)
+            &ubyte flags            = &packet+6
         }
         sub net() {
-            const uword TCP         = $4c ; $4d
-            const uword UDP         = $4e ; $4f
+            const ubyte TCP         = $4e
+            const ubyte UDP         = $50
+            &ubyte length           = &packet+3 ; TCP: raw packet length
         }
         sub timer() {
-            const uword EXPIRED     = $52 ; $53
+            const ubyte EXPIRED     = $52
+            &ubyte value            = &packet+3
+            &ubyte cookie           = &packet+4
         }
         sub clock() {
-            const uword TICK        = $54 ; $55
+            const ubyte TICK        = $54
         }
         sub irq() {
-            const uword IRQ         = $56 ; $57
+            const ubyte IRQ         = $56
+            &ubyte group            = &packet+3
+            &ubyte bitval           = &packet+4
+        }
+    }
+
+    sub file() {
+        extsub $ff5c = Open() -> bool @Pc, ubyte @A     ; A = the stream
+        extsub $ff60 = Read() -> bool @Pc
+        extsub $ff64 = Write() -> bool @Pc
+        extsub $ff68 = Close() -> bool @Pc
+        extsub $ff6c = Rename() -> bool @Pc
+        extsub $ff70 = Delete() -> bool @Pc
+        extsub $ff74 = Seek() -> bool @Pc
+    }
+
+    sub directory() {
+        extsub $ff78 = Open() -> bool @Pc, ubyte @A     ; A = the stream
+        extsub $ff7c = Read() -> bool @Pc
+        extsub $ff80 = Close() -> bool @Pc
+        extsub $ff84 = MkDir() -> bool @Pc
+        extsub $ff88 = RmDir() -> bool @Pc
+    }
+
+    sub net() {
+        extsub $ff90 = GetIP()
+        extsub $ff94 = SetIP()
+        extsub $ff98 = GetDNS()
+        extsub $ff9c = SetDNS()
+        extsub $ffa0 = SendICMP()
+        extsub $ffa4 = Match() -> bool @Pc              ; true = the event is not for args.net.socket
+        sub udp() {
+            extsub $ffa8 = Init()
+            extsub $ffac = Send() -> bool @Pc
+            extsub $ffb0 = Recv() -> bool @Pc
+        }
+        sub tcp() {
+            extsub $ffb4 = Open()
+            extsub $ffb8 = Accept() -> bool @Pc
+            extsub $ffbc = Reject() -> bool @Pc
+            extsub $ffc0 = Send() -> bool @Pc
+            extsub $ffc4 = Recv() -> bool @Pc, ubyte @A  ; A = the socket's state
+            extsub $ffc8 = Close() -> bool @Pc
         }
     }
 
     sub Clock() {
-        extsub $ffdc = GetTime()
+        extsub $ffdc = GetTime()        ; args.buf, args.buflen: 8 bytes of BCD, century first
         extsub $ffe0 = SetTime()
-        extsub $fff0 = SetTimer()
+        extsub $fff0 = SetTimer() -> bool @Pc, ubyte @A     ; A = the counter now
+    }
+
+    ; ---- events, filed ----
+    ; poll() takes one event from the kernel and puts it where it belongs: keys in a buffer,
+    ; the joysticks and the mouse in variables, the answer to a file request with the request.
+    ; Everything that waits (txt.waitkey, diskio, sys.wait) waits by calling poll(), so nothing
+    ; is lost while it does.  A program that wants the events themselves sets on_event to a
+    ; subroutine: it is called for every event, after the filing, with the event in f256.event.
+    ; (It must not start a file request or wait for a key itself.)
+
+    uword @nozp on_event = 0
+
+    ubyte[16] keybuf
+    ubyte @nozp key_head = 0
+    ubyte @nozp key_tail = 0
+
+    ubyte @nozp joy0 = 0              ; bits set while pressed
+    ubyte @nozp joy1 = 0
+    word @nozp mouse_dx = 0           ; movement since the program last set these to 0
+    word @nozp mouse_dy = 0
+    word @nozp mouse_dz = 0
+    ubyte @nozp mouse_buttons = 0
+
+    uword @nozp jiffies = 0           ; frames (1/60 s) counted by clock_update(), low 16 bits
+    ubyte @nozp jiffies_hi = 0
+    ubyte @shared @nozp time_lo = 0
+    ubyte @shared @nozp frames_last = 0
+
+    ; a request to the kernel that an event answers
+    ubyte @nozp req_cookie = 0        ; events with this cookie are the answer
+    ubyte @nozp req_type = 255        ; 0 while the answer is awaited, then its event type
+    ubyte @nozp req_stream
+    ubyte @nozp req_count             ; bytes read or written, or the length of a name
+    uword @nozp req_buf               ; where data or a name goes (0: nowhere)
+    uword @nozp req_ext               ; where the extra data of a directory entry goes (0: nowhere)
+    ubyte @nozp req_extlen
+
+    asmsub next_event() -> bool @A {
+        ; -- true when there was an event; it is in f256.event then
+        %asm {{
+            lda  f256.event.pending
+            beq  +
+            jsr  f256.event.NextEvent
+            lda  #0
+            bcs  +
+            lda  #1
++           rts
+        }}
+    }
+
+    asmsub clock_update() clobbers(A) {
+        ; -- count the frames that went by since the last call (the kernel has an 8 bit counter)
+        %asm {{
+            lda  #128               ; QUERY | FRAMES
+            sta  f256.args.timer.units
+            jsr  f256.Clock.SetTimer
+            pha
+            sec
+            sbc  frames_last
+            clc
+            adc  jiffies
+            sta  jiffies
+            sta  time_lo
+            bcc  +
+            inc  jiffies+1
+            bne  +
+            inc  jiffies_hi
++           pla
+            sta  frames_last
+            rts
+        }}
+    }
+
+    asmsub call_handler() {
+        %asm {{
+            jmp  (on_event)
+        }}
+    }
+
+    sub poll() -> bool {
+        ; -- file one f256.event.  False when there was none.
+        clock_update()
+        if not next_event()
+            return false
+        when f256.event.type {
+            f256.event.key.PRESSED -> {
+                if f256.event.key.ascii != 0
+                    key_put(f256.event.key.ascii)
+            }
+            f256.event.JOYSTICK -> {
+                joy0 = f256.event.joystick.joy0
+                joy1 = f256.event.joystick.joy1
+            }
+            f256.event.mouse.DELTA -> {
+                mouse_dx += f256.event.mouse.x as byte
+                mouse_dy += f256.event.mouse.y as byte
+                mouse_dz += f256.event.mouse.z as byte
+                mouse_buttons = f256.event.mouse.buttons
+            }
+            else -> {
+                if req_type == 0 and f256.event.type >= f256.event.file.NOT_FOUND and f256.event.type <= f256.event.directory.DELETED
+                        and f256.event.file.cookie == req_cookie
+                    answer()
+            }
+        }
+        if on_event != 0
+            call_handler()
+        return true
+    }
+
+    sub poll_all() {
+        while poll() {
+        }
+    }
+
+    sub key_put(ubyte c) {
+        ubyte nxt = (key_head + 1) & 15
+        if nxt != key_tail {
+            keybuf[key_head] = c
+            key_head = nxt
+        }
+    }
+
+    sub key_get() -> ubyte {
+        ; -- the next key pressed, or 0.  Letters, digits and signs as ASCII; Enter 13, Backspace 8,
+        ;    Tab 9, Escape 27, Delete 4, Home 1, End 5, cursor up 16, down 14, left 2, right 6;
+        ;    function keys from $81.
+        poll_all()
+        if key_head == key_tail
+            return 0
+        ubyte c = keybuf[key_tail]
+        key_tail = (key_tail + 1) & 15
+        return c
+    }
+
+    sub key_wait() -> ubyte {
+        repeat {
+            ubyte c = key_get()
+            if c != 0
+                return c
+        }
+    }
+
+    sub request(uword buf) -> ubyte {
+        ; -- before a kernel call that an event answers: a new cookie, which it returns
+        req_cookie++
+        req_buf = buf
+        req_ext = 0
+        req_type = 0
+        return req_cookie
+    }
+
+    sub again(ubyte cookie, uword buf) {
+        ; -- before another call on a stream that was opened with this cookie
+        req_cookie = cookie
+        req_buf = buf
+        req_ext = 0
+        req_type = 0
+    }
+
+    sub wait_answer() -> ubyte {
+        ; -- the event type that answered the request
+        while req_type == 0 {
+            void poll()
+        }
+        return req_type
+    }
+
+    sub read_data(uword buf, ubyte n) {
+        if buf != 0 and n != 0 {
+            f256.args.buf = buf
+            f256.args.buflen = n
+            f256.event.ReadData()
+        }
+    }
+
+    sub answer() {
+        req_stream = f256.event.file.stream
+        when f256.event.type {
+            f256.event.file.DATA -> {
+                req_count = f256.event.file.read
+                read_data(req_buf, req_count)
+            }
+            f256.event.file.WROTE -> req_count = f256.event.file.wrote
+            f256.event.directory.VOLUME, f256.event.directory.FILE -> {
+                req_count = f256.event.directory.length
+                read_data(req_buf, req_count)
+                if req_buf != 0
+                    req_buf[req_count] = 0
+                if req_ext != 0 and req_extlen != 0 {
+                    f256.args.buf = req_ext
+                    f256.args.buflen = req_extlen
+                    f256.event.ReadExt()
+                }
+            }
+            f256.event.directory.FREE -> {
+                if req_ext != 0 and req_extlen != 0 {
+                    f256.args.buf = req_ext
+                    f256.args.buflen = req_extlen
+                    f256.event.ReadExt()
+                }
+            }
+        }
+        req_type = f256.event.type
     }
 
     ; kernel display calls
@@ -356,6 +773,9 @@ _rows       .word  f256.Screen + range(0, 4800, 40)
         const uword GetSize_    = $ffd0     ; Get screen dimensions
         const uword DrawRow_    = $ffd4     ; Draw text/color buffers left-to-right
         const uword DrawColumn_ = $ffd8     ; Draw text/color buffers top-to-bottom
+        extsub $ffcc = Reset()                  ; the display's size and colours as at the start; not the font
+        extsub $ffd0 = GetSize()                ; the text screen's size in x and y
+        extsub $ffd4 = DrawRow() -> bool @Pc    ; text and color (buflen characters) at x, y
     }
 
     ; match Commander X16 modes
@@ -418,6 +838,8 @@ _rows       .word  f256.Screen + range(0, 4800, 40)
     &ubyte  MMU_IO_CTRL         = $0001     ; MMU I/O Control Register
     &ubyte  VKY_MSTR_CTRL_0     = $d000     ; Vicky Master Control Register 0
     &ubyte  VKY_MSTR_CTRL_1     = $d001     ; Vicky Master Control Register 1
+    &uword  RNG_DATA            = $d6a4     ; random number (read), seed (write)
+    &ubyte  RNG_CTRL            = $d6a6     ; bit 0: the generator runs; bit 1: take the seed
     &ubyte  VKY_BM0_CTRL        = $d100     ; Bitmap #0 Control Register
     &ubyte  VKY_BM0_ADDR_L      = $d101     ; Bitmap #0 Address bits 7..0
     &ubyte  VKY_BM0_ADDR_M      = $d102     ; Bitmap #0 Address bits 15..8
@@ -459,7 +881,6 @@ sys {
 
     asmsub  reset_system()  {
         ; Soft-reset the system back to initial power-on status
-        ; TODO
         %asm {{
             sei
             jmp  (f256.RESET_VEC)
@@ -467,12 +888,23 @@ sys {
     }
 
     uword entropy_state
+    ubyte[8] entropy_time
 
     sub entropy() -> uword {
         ; -- 16 bits to seed a random generator with (math.rndseed).  Every call gives
-        ;    another number.  From: nothing that this machine has: the numbers are the same at every start.
+        ;    another number.  From: the machine's random number register, the clock's time
+        ;    of day down to 1/100 s, and the frames counted so far.
         ;    (Not in upstream's library: p8p8's own.)
-        entropy_state += $9e37
+        f256.args.buf = &entropy_time
+        f256.args.buflen = 8
+        f256.Clock.GetTime()
+        f256.clock_update()
+        ubyte io = f256.io_ctrl
+        f256.io_ctrl = 0
+        f256.RNG_CTRL |= 1
+        entropy_state ^= f256.RNG_DATA
+        f256.io_ctrl = io
+        entropy_state += $9e37 + mkword(entropy_time[6], entropy_time[7]) + f256.jiffies
         entropy_state ^= entropy_state << 7
         entropy_state ^= entropy_state >> 9
         entropy_state ^= entropy_state << 8
@@ -480,22 +912,26 @@ sys {
     }
 
     sub wait(uword jiffies) {
-        ; --- wait approximately the given number of jiffies (1/60th seconds)
-        ;     TODO
-        uword busy
-        ubyte tbusy
-        repeat jiffies {
-            for busy in 0 to 7000 {
-                tbusy++
-            }
-        }
+        ; --- wait the given number of jiffies (1/60th seconds; the display's frames).
+        ;     Events stay with the kernel meanwhile (it has room for some dozens).
+        f256.clock_update()
+        uword @shared start = f256.jiffies
+        while f256.jiffies - start < jiffies
+            f256.clock_update()
     }
 
     asmsub waitvsync() clobbers(A) {
-        ; --- busy wait till the next vsync has occurred (approximately), without depending on custom irq handling.
-        ;     TODO
+        ; --- wait till the next frame has begun (the kernel's frame counter moves on)
         %asm {{
-            nop
+            jsr  f256.clock_update
+            lda  f256.frames_last
+            pha
+-           jsr  f256.clock_update
+            pla
+            pha
+            cmp  f256.frames_last
+            beq  -
+            pla
             rts
         }}
     }
@@ -785,9 +1221,8 @@ p8_sys_startup {
             lda  #<f256.event.packet
             sta  f256.event.dest+0
             stz  f256.event.dest+1
-            ;sta  f256.args.ext+0   ; check cc65 crt0.s for setup?
-            ;stz  f256.args.ext+1
-            rts
+            ; the loader's text is still on the screen, and nothing says where its cursor was
+            jmp  f256.clear_text
         }}
     }
 

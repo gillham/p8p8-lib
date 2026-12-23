@@ -1,0 +1,171 @@
+# The Foenix F256
+
+`-target f256` builds a program for the Foenix F256K and F256K2 (and the
+Jr.) with a 65C02, under the TinyCore MicroKernel.  The program is a `.pgz`
+file, loaded at `$0200`, with the memory up to `$c000`.
+
+    p8c -target f256 -o hello.pgz hello.p8
+
+Put it on the SD card and start it from SuperBASIC with `/- hello`; the
+kernel's `pexec` loads it.  When the program ends, the machine starts
+again as after a reset.
+
+What is here was run in MAME's F256K (`make f256cmp`), with the kernel of
+January 2025.  Nothing of it has been run on a real machine yet, and the
+IEC drives (`diskio.drivenumber` 1 and 2) not at all.
+
+## Events
+
+The MicroKernel does not answer a call with a result.  It answers with an
+*event*, later: a key that was pressed is an event, and so is "the file
+is open" and "here are the bytes you asked for".  A program takes events
+from the kernel's queue with `NextEvent`, one at a time.
+
+The library does that in one place, `f256.poll()`.  It takes one event
+and files it:
+
+| Event | Where it is afterwards |
+|---|---|
+| a key pressed | the key buffer (16 keys): `f256.key_get()`, `txt.waitkey()`, `cbm.GETIN()` |
+| the joysticks | `f256.joy0`, `f256.joy1` (a bit is set while pressed) |
+| the mouse | `f256.mouse_dx`, `mouse_dy`, `mouse_dz` (movement, added up: set them to 0 when read), `f256.mouse_buttons` |
+| the answer to a file request | with the request (`diskio` does this) |
+| anything else | nowhere, unless there is a handler |
+
+Everything in the library that waits, waits by calling `poll()`:
+`txt.waitkey`, `txt.input_chars`, every routine of `diskio`.  So a key
+pressed while a file loads is in the buffer afterwards, and a program
+written for another machine (print, wait for a key, load a file) runs as
+it is.
+
+A program that wants the events themselves sets a handler:
+
+    f256.on_event = &handler        ; 0 again to take it away
+
+    sub handler() {
+        when f256.event.type {
+            f256.event.key.RELEASED -> ...
+            f256.event.timer.EXPIRED -> ...
+        }
+    }
+
+It is called for every event, after the filing, with the event in
+`f256.event` (`f256.event.type`, and the fields of its kind:
+`f256.event.key.raw`, `f256.event.joystick.joy0`, `f256.event.timer.cookie`
+and so on, as in the kernel's `api.asm`).  The handler must not start a
+file request or wait for a key: it runs inside the wait of whoever called
+`poll()`.
+
+A game calls `f256.poll_all()` once a frame and reads the variables.
+
+`sys.wait()` and `sys.waitvsync()` do not take events (a program that
+reads the queue itself may use them); the kernel keeps what arrives
+meanwhile, until its queue is full.
+
+A program can also leave the library out of it and call
+`f256.event.NextEvent()` itself, as before.  Then the library's waiting
+routines should not be used, since they take events too.
+
+### Keys
+
+`f256.key_get()` gives the next key, or 0; `f256.key_wait()` waits for
+one.  Letters, digits and signs are ASCII.  The others are the kernel's
+codes: Enter 13, Backspace 8, Tab 9, Escape 27, Delete 4, Home 1, End 5,
+cursor up 16, down 14, left 2, right 6, the function keys from `$81`.
+
+`cbm.GETIN()` and `cbm.CHRIN()` are there for programs that use the
+Commodore names: the first never waits, the second waits for a key (it
+does not edit a line).  `txt.input_chars()` reads a line, shows what is
+typed and takes Backspace.
+
+The p8p8 keyboard scanner (`%import keyboard`) is not there for this
+machine yet.
+
+## The clock
+
+The kernel counts the display's frames in a byte.  `f256.clock_update()`
+adds what went by since it was last called to `f256.jiffies` (16 bits,
+with `f256.jiffies_hi` above); `poll()`, `sys.wait()`, `cbm.RDTIM()` and
+`cbm.RDTIM16()` call it.  A program that calls none of them for more than
+four seconds loses count.
+
+`sys.wait(n)` waits n frames, `sys.waitvsync()` for the next one.
+`f256.Clock.GetTime()` reads the time of day into eight bytes of BCD
+(`f256.args.buf`, `f256.args.buflen`).
+
+`sys.entropy()` takes from the machine's random number register, the time
+of day and the frames counted.  (MAME's F256K reads the register as 0;
+the other two differ from run to run there.)
+
+## Files
+
+`%import diskio` has the routines of the other machines.
+`diskio.drivenumber` is 0 for the SD card (the default), 1 and 2 for the
+IEC drives #8 and #9.  A name may hold a path (`"dir/file"`).
+
+- `load` and `save` keep the Commodore form, in which a file begins with
+  the two bytes of its address.  `load_raw` and `save_raw` are the file
+  as it is.
+- One file can be open for reading (`f_open`, `f_read`, `f_readline`,
+  `f_read_all`, `f_seek`, `f_close`), one for writing (`f_open_w`,
+  `f_write`, `f_close_w`) and one directory listing (`lf_start_list`,
+  `lf_next_entry`, `lf_end_list`), all at the same time.
+- `f_readline` takes lines that end in LF, CR or CR LF.
+- `f_seek` is for the SD card.  Once the file's end was reached the kernel
+  reads no more from that file, so `f_seek` opens it again then: the name
+  that was given to `f_open` must still be where it was.
+- Opening a file for appending is not in the kernel yet.
+- `delete`, `rename` (the new name is a name, not a path), `mkdir`,
+  `rmdir`, `exists`, `get_loadaddress`, `directory`, `diskname`,
+  `list_filenames`.
+- The kernel does not say which directory entries are directories:
+  `list_filetype` is always `"prg"`, and `directory_dirs` prints nothing.
+  `list_blocks` and `list_free` are in the device's blocks.
+- There is no status message from the device.  `status_code()` is the
+  library's own account of the last operation, in the Commodore drives'
+  numbers (0 ok, 62 not found, 20 read error, 25 write error, 74 no such
+  drive), and `status()` the text for it.
+
+## The kernel, directly
+
+`f256.args` is the kernel's argument block in page zero, by the names of
+`api.asm` (`f256.args.file.open.fname`, `f256.args.timer.units`, ...),
+and the calls are subroutines: `f256.file.Open()`, `f256.directory.Read()`,
+`f256.net.tcp.Send()`, `f256.Clock.SetTimer()`, `f256.display`'s calls,
+`f256.RunNamed()`.  A call that can fail gives the carry as a bool: true
+means it could not be started.
+
+A request that an event answers is made like this (it is what `diskio`
+does):
+
+    f256.args.file.open.cookie = f256.request(0)    ; a new cookie; 0: no buffer for data
+    f256.args.file.open.drive = 0
+    ...
+    failed, stream = f256.file.Open()
+    if not failed and f256.wait_answer() == f256.event.file.OPENED ...
+
+`f256.again(cookie, buffer)` is for the next request on a stream that was
+opened with that cookie; `f256.req_count` has the bytes read or written.
+
+## The screen
+
+The text screen is 80 by 60 at the start and is cleared then (the
+loader's text is still on it, and nothing says where its cursor was).
+`f256.set_screen_mode()` chooses 80 or 40 columns and 60 or 30 lines.
+Strings are in the ISO encoding.
+
+## Not there yet
+
+Floats, the keyboard scanner (`keyboard`), extended memory (`xmem`) over
+the MMU's blocks, the bitmap, sprites and tiles, sound, the network (the
+kernel's calls are there, a `socket` module is not), a 65816 in native
+mode, and a program in flash or on a cartridge.
+
+## Testing
+
+`make f256cmp` builds the test programs for the host and for the F256,
+runs the second in MAME's F256K and compares what they print; the tests
+in `tests/f256` try the keys, the clock, events and the files on the SD
+card.  The machine is not in the MAME that is distributed:
+`tests/f256run.sh` says what the environment has to name.  MAME cannot
+type on this machine, so the runner presses the keys of the matrix.

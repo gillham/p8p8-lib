@@ -553,16 +553,15 @@ asmsub height() clobbers(X, Y) -> ubyte @A {
     }}
 }
 
-; TODO: jmp to cbm.CHRIN?
 asmsub waitkey() -> ubyte @A {
+    ; -- waits for a key and returns it (see f256.key_get for what the keys give)
     %asm {{
--       stz f256.event.type         ; invalidate existing event type
-        jsr f256.event.NextEvent
-        lda f256.event.type
-        cmp #f256.event.key.PRESSED
-        bne -
-        ;lda f256.event.key.raw ; return scan code?
-        lda f256.event.key.ascii    ; return upper or lower ASCII
+        phx
+        phy
+        jsr  f256.key_wait
+        ply
+        plx
+        cmp  #0
         rts
     }}
 }
