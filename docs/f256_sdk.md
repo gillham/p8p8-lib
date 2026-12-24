@@ -11,13 +11,16 @@ kernel's `pexec` loads it.  When the program ends, the machine starts
 again as after a reset.
 
 What is here was run in MAME's F256K (`make f256cmp`), with the kernel of
-January 2025 and with one built from the source of August 2026.  Nothing
-of it has been run on a real machine yet, and the IEC drives
-(`diskio.drivenumber` 1 and 2) not at all.
+January 2025 and with one built from the source of August 2026.  The IEC
+drives (`diskio.drivenumber` 1 and 2) were not tried at all.
 
 The kernels of 2026 have a current directory and say which directory
 entries are directories.  `f256.has_chdir()` is true with such a kernel;
 what needs one says so below, and does nothing with an older kernel.
+
+On a real machine: an F256K2 with a kernel built from the fork's source
+of December 2026 ran the clock, the file and the directory tests, and
+gave exact sizes.  The keys and the events were not tried there.
 
 ## Events
 
@@ -143,6 +146,9 @@ IEC drives #8 and #9.  A name may hold a path (`"dir/file"`).
   directories nothing.
 - `list_blocks` and `list_free` are in the device's blocks (256 bytes on
   the SD card).
+- `list_size` is the entry's size in bytes.  A kernel from October 2026
+  gives it for the SD card's files as it is (`list_size_exact` is true
+  then); otherwise it is the blocks times 256.
 - There is no status message from the device.  `status_code()` is the
   library's own account of the last operation, in the Commodore drives'
   numbers (0 ok, 62 not found, 20 read error, 25 write error, 74 no such

@@ -51,7 +51,7 @@ diskio {
     bool d_open = false
     ubyte d_stream
     ubyte d_cookie
-    ubyte[4] d_ext
+    ubyte[10] d_ext
 
     sub reset_read_channel() {
     }
@@ -132,6 +132,9 @@ diskio {
     ; internal variables for the iterative file lister / loader
     uword list_pattern
     uword list_blocks               ; the entry's size in blocks, as the device counts them
+    long list_size                  ; the entry's size in bytes: as the file has them when list_size_exact,
+                                    ; else its blocks times 256 (the SD card's blocks)
+    bool list_size_exact            ; the kernel gave the size in bytes (kernels from October 2026)
     uword list_free                 ; blocks free, known when the listing has ended (at most 65535)
     bool iteration_in_progress = false
     bool write_iteration_in_progress = false
@@ -234,7 +237,7 @@ diskio {
         repeat {
             f256.again(d_cookie, &list_filename)
             f256.req_ext = &d_ext
-            f256.req_extlen = 4
+            f256.req_extlen = 10
             f256.args.directory.read.stream = d_stream
             if f256.directory.Read()
                 return false
@@ -245,6 +248,11 @@ diskio {
                     if (list_which == TYPE_ALL or is_dir == (list_which == TYPE_DIRS))
                        and (list_pattern == 0 or strings.pattern_match(list_filename, list_pattern)) {
                         list_blocks = mkword(d_ext[1], d_ext[0])
+                        list_size_exact = has_types() and f256.req_flags & f256.event.directory.EXACT_SIZE != 0
+                        if list_size_exact
+                            list_size = peekl(&d_ext + 6)
+                        else
+                            list_size = (list_blocks as long) << 8
                         list_filetype[0] = 'p'
                         list_filetype[1] = 'r'
                         list_filetype[2] = 'g'

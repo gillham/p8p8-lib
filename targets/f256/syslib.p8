@@ -506,6 +506,8 @@ _fill       stz  P8ZP_SCRATCH_W1
             const ubyte ATTR_SYSTEM    = $04
             const ubyte ATTR_DIRECTORY = $10
             const ubyte ATTR_ARCHIVE   = $20
+            const ubyte EXACT_SIZE     = $80    ; kernels from October 2026: bytes 6-9 of the entry's
+                                                ; extra data (ReadExt) are its size in bytes
         }
         sub net() {
             const ubyte TCP         = $4e
