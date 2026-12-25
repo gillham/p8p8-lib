@@ -733,10 +733,9 @@ _fill       stz  P8ZP_SCRATCH_W1
             return false
         when f256.event.type {
             f256.event.key.PRESSED -> {
-                if f256.event.key.flags & f256.event.key.META != 0 {
-                    if f256.event.key.raw < 8
-                        mod_keys |= 1 << f256.event.key.raw
-                }
+                ; (the kernel sets META on the function keys too, which have an ASCII code)
+                if f256.event.key.flags & f256.event.key.META != 0 and f256.event.key.raw < 8
+                    mod_keys |= 1 << f256.event.key.raw
                 else if f256.event.key.ascii != 0
                     key_put(f256.event.key.ascii)
             }
