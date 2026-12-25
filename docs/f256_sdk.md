@@ -217,7 +217,8 @@ Strings are in the ISO encoding.
 ## Memory beyond 64 KB
 
 Every F256 has 512 KB of RAM, of which a program sees 48 KB.  `%import
-xmem` gives out the rest (448 KB) by name, as on the other machines; see
+xmem` gives out the rest (448 KB; 1936 KB on a machine with 2 MB and a
+core that reaches it through the MMU) by name, as on the other machines; see
 [xmem.md](xmem.md), "The Foenix F256".  A program that uses it ends below
 `$a000`.
 
@@ -241,9 +242,9 @@ CPU do such a copy on every machine, through the slot at `$a000`: some
 40 ms a kilobyte.  So a program that uses `farmem` ends below `$a000`
 too, and where speed matters the two addresses are both even or both odd.
 
-Both were run in MAME's F256K and on an F256K2.  The other 1.5 MB of an
-F256K2 are not `xmem`'s yet; `farmem` takes the addresses (both even or
-both odd only), which was not tried.
+Both were run in MAME's F256K and on an F256K2, there also above 512 KB
+(2x core 02020113; with 02020105 the MMU did not reach that memory and
+`xmem` kept to 448 KB).
 
 ## Overlays
 
@@ -256,8 +257,7 @@ overlay's block.
 
 ## Not there yet
 
-Floats, the keyboard scanner (`keyboard`), the RAM above 512 KB for
-`xmem`, far variables (they need a 65816), the bitmap, sprites and tiles, sound, the network in this library (the
+Floats, the keyboard scanner (`keyboard`), far variables (they need a 65816), the bitmap, sprites and tiles, sound, the network in this library (the
 kernel's calls and the `on_net` hook are there; sockets are the socket library's F256 driver), a 65816 in native
 mode, and a program in flash or on a cartridge.
 

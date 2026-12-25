@@ -29,6 +29,7 @@ farmem {
         bool backward = target > source and target - source < count
         uword piece
         if (lsb(lsw(source)) ^ lsb(lsw(target))) & 1 != 0 {
+            xdev.setup()
             ubyte own = xdev.window(xdev.OWN_BLOCK)
             while count != 0 {
                 piece = 256

@@ -48,10 +48,16 @@ SuperBASIC's `/- prog`.  Nothing is written to the SD card.
 Things to know:
 
 - **Every access through the debug port resets the machine** when the
-  tool is done, a memory dump too.  `stop` first keeps the processor
-  stopped and the machine as it is across several commands, `start` lets
-  it go on (the tools keep a file in the current directory to remember
-  that it is stopped: give both commands in the same directory).
+  tool is done, a memory dump too.  The processor is held while the
+  memory is read, so a read sees the machine as it was; the reset comes
+  after it, and RAM that the kernel and SuperBASIC do not use as they
+  start (`$8000`-`$bfff` was not touched) is still there for the next
+  read.
+- **`stop` is best left alone.**  It keeps the processor stopped across
+  several commands until `start`, and did so with the 2x core 02020105.
+  With the core 02020113 (debug revision 5) the Go tool's `stop` did not
+  return, and the debug port answered nothing until the machine was
+  switched off and on.
 - **After a reset the program starts again**, as long as `CROSSDEV` is at
   `$0080`.  A program that should run once clears `$0080`.
 - When a program ends, the kernel starts the machine again and the screen
@@ -70,8 +76,10 @@ Things to know:
 
 It loads a changed copy of the program: where the program would end, it
 copies the text screen into RAM and waits.  After N seconds (10) the tool
-stops the processor, reads the copy back, lets the processor go on, and
-prints the screen's lines.  The exit status is 124 when the program had
+reads the copy back (which resets the machine) and prints the screen's
+lines.  It waits three seconds after each read for the machine to start
+again (`F256_PAUSE`, in seconds): with the core 02020113, reads that
+followed each other at once left the machine in the kernel's monitor.  The exit status is 124 when the program had
 not ended by then.  So a test is
 
     p8c -target f256 -o build/t.pgz tests/t.p8 && p8f256run --seconds 20 build/t.pgz | diff - tests/t.expected
@@ -96,7 +104,7 @@ not ended by then.  So a test is
 ## A log without the screen
 
 A program can leave what it wants read in RAM and it can be read with
-`stop`, `dump --address A --count N` (hex), `start`: addresses below
+`dump --address A --count N` (hex): addresses below
 `$10000` are the RAM as the program sees it, as long as it did not change
 the MMU.  Read in pieces of `$400`: one read of 4800 bytes timed out.
 Put text at even addresses or expect bit 5.

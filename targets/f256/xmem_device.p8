@@ -4,7 +4,14 @@
 ; The machine's RAM is in blocks of 8 KB, which the MMU puts into the eight slots of the
 ; 64 KB that the CPU sees.  A program has blocks 0 to 5 at $0000-$bfff, and the kernel
 ; has blocks 6 and 7.  Every F256 has 512 KB, blocks $00 to $3f: xmem's area is blocks
-; $08 to $3f, 448 KB.  (The other 1.5 MB of a machine with 2 MB is not used here.)
+; $08 to $3f there, 448 KB.  A machine with 2 MB (an F256K2 or a Jr.Jr.) whose core
+; reaches all of it through the MMU has blocks up to $ff, and the area ends before $fa,
+; 1936 KB: the kernel's monitor has the last six for itself.  That takes a 2x core from
+; 02020109 on (October 2026); setup() tries whether the MMU takes it.
+;
+; A block's number here is its place in the RAM, the address divided by 8192.  (The MMU
+; has the blocks above $3f under numbers of 10 bits, $100 to $33f; window() puts the two
+; upper bits where they belong.)
 ; A program's overlays are in the first of those blocks (overlay n is block 7+n), and the
 ; area begins after the highest one: so programs that share kept regions have the same
 ; number of overlays, or set first_block.
@@ -40,9 +47,71 @@ xdev {
 
     ubyte first_block = 0               ; the area: from this block (0: the first that is
                                         ;   not an overlay's, $08 without overlays)
-    ubyte end_block = $40               ;   up to before this one
+    ubyte end_block = 0                 ;   up to before this one; 0: all the machine has
+    bool wide                           ; the machine has 2 MB and block numbers of 10 bits
+    bool known = false
+
+    const ubyte END_512K = $40
+    const ubyte END_2M = $fa            ; (the monitor's blocks are $fa to $ff)
+
+    ; what the machine has: for xmem.init(), and for whoever uses window() without it
+    sub setup() {
+        if not known {
+            known = true
+            wide = false
+            ; (a Jr.Jr. or a K2 has 2 MB; a core that does not have the upper bits of a
+            ; block's number does not keep them)
+            if f256.is_2x() and f256.machine() >= f256.MACHINE_JR2
+                wide = takes_upper_bits()
+            if end_block == 0 {
+                end_block = END_512K
+                if wide
+                    end_block = END_2M
+            }
+        }
+    }
+
+    asmsub takes_upper_bits() -> bool @A {
+        ; -- true when slot 5's two upper bits (bits 3 and 2 of $0003, in the table in use)
+        ;    can be set and read back; they are left as they were
+        %asm {{
+            php
+            sei
+            lda  f256.mem_ctrl
+            pha
+            and  #3
+            sta  P8ZP_SCRATCH_B1
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            ora  P8ZP_SCRATCH_B1
+            ora  #$80
+            sta  f256.mem_ctrl
+            ldx  $03
+            txa
+            eor  #%00001100
+            sta  $03
+            cmp  $03
+            php
+            stx  $03
+            plp
+            beq  +
+            pla
+            sta  f256.mem_ctrl
+            plp
+            lda  #0
+            rts
++           pla
+            sta  f256.mem_ctrl
+            plp
+            lda  #1
+            rts
+        }}
+    }
 
     sub detect() -> bool {
+        setup()
         if first_block == 0
             first_block = $08 + overlay_count()
         return first_block < end_block
@@ -113,8 +182,40 @@ xdev {
             ora  P8ZP_SCRATCH_B1
             ora  #$80               ; the table in use is the one that is edited
             sta  f256.mem_ctrl
+            lda  p8v_wide
+            bne  _wide
             ldy  $0d                ; (slot 5)
             stx  $0d
+            pla
+            sta  f256.mem_ctrl
+            tya
+            rts
+_wide       ; the block's two upper bits are bits 3 and 2 of $0003 (slot 5's)
+            lda  $03
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            and  #%11000000
+            sta  P8ZP_SCRATCH_B1
+            lda  $0d
+            and  #%00111111
+            ora  P8ZP_SCRATCH_B1
+            tay                     ; the block that was there
+            txa
+            and  #%00111111
+            sta  $0d
+            txa
+            lsr  a
+            lsr  a
+            lsr  a
+            lsr  a
+            and  #%00001100
+            sta  P8ZP_SCRATCH_B1
+            lda  $03
+            and  #%11110011
+            ora  P8ZP_SCRATCH_B1
+            sta  $03
             pla
             sta  f256.mem_ctrl
             tya

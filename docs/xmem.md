@@ -99,7 +99,7 @@ has `$1000` bytes) and whether overlays can be in its memory
 | Commander X16 | the banked RAM | used in place or copied; `ALWAYS` true |
 | MEGA65 | the attic RAM | copied by DMA; `ALWAYS` false (some boards have none) |
 | Picocomputer 6502 | XRAM, 64 KB | copied; `ALWAYS` true; an address is the far address |
-| Foenix F256 | the RAM beyond the program's 64 KB, 448 KB | used in place or copied; `ALWAYS` true; an address is the address in the RAM |
+| Foenix F256 | the RAM beyond the program's 64 KB: 448 KB, or 1936 KB of a machine with 2 MB | used in place or copied; `ALWAYS` true; an address is the address in the RAM |
 | every other | nothing yet | `AVAILABLE` false |
 
 **The C128.**  With an REU everything is as on the C64.  Without one, `xmem`
@@ -120,8 +120,11 @@ false there.  Tried in xmega65 only.
 
 **The Foenix F256.**  The machine's RAM is in blocks of 8 KB; a program
 has blocks 0 to 5 and the kernel 6 and 7, and `xmem` has blocks `$08` to
-`$3f`, the 448 KB that every F256 has beyond that (the other 1.5 MB of a
-machine with 2 MB is not used yet).  An address is the address in the RAM
+`$3f`, the 448 KB that every F256 has beyond that.  On an F256K2 or a
+Jr.Jr. with a 2x core that reaches all 2 MB through the MMU (the Wildbits
+cores from 02020109 on, October 2026; `xmem.init()` tries whether the MMU
+takes it) the area goes on to `$1f3fff`, 1936 KB: the kernel's monitor
+keeps the last 48 KB.  `xdev.wide` says which it is.  An address is the address in the RAM
 itself, from `$010000`: the one the DMA controller, VICKY (a bitmap, a
 tile map, a sprite's pixels) and `farmem` take.  So a bitmap can be a
 region.  Copies go through the slot at `$a000`-`$bfff`: a program that
@@ -457,7 +460,8 @@ a kept region.
 ## Tested
 
 `make reucheck` in the compiler's repository.  On the F256, in MAME's
-F256K (`make f256cmp`) and on an F256K2: regions, copies over a block's end, a region in
+F256K (`make f256cmp`) and on an F256K2 (there also the 2 MB, with the
+core 02020113): regions, copies over a block's end, a region in
 place, a second `init()`.  On the MEGA65, in xmega65,
 and on the C128 without an REU, in x128: regions, pages (and on the MEGA65
 the stream and the stack).  On the X16, in x16emu:
