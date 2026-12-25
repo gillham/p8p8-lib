@@ -111,6 +111,17 @@ after `key_get()` (or `txt.waitkey()`), `f256.key_raw` is the kernel's raw
 code of the key it gave (the key itself: `b` for Shift+b) and
 `f256.key_mods` the modifiers as they were when it was pressed.
 
+**A key that stays down comes again.**  The kernel reports a key once
+when it goes down; `poll()` gives it again after half a second and then
+twenty times a second while it stays down, as SuperBASIC does at its
+prompt, so a program that waits for keys has the repeat without doing
+anything.  The function keys and the modifiers do not repeat, and only
+the machine's own keyboard is repeated (another one repeats by itself).
+`f256.key_repeat = false` turns it off, for a game that reads keys;
+`f256.key_repeat_delay` (30) and `f256.key_repeat_rate` (3) are the two
+times in frames.  The repeat comes from `poll()`: a program that does not
+call it (or wait for a key) for a while gets no keys in that time.
+
 The p8p8 keyboard scanner (`%import keyboard`) is not there for this
 machine yet.
 

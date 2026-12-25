@@ -656,6 +656,19 @@ _fill       stz  P8ZP_SCRATCH_W1
     ubyte @nozp key_raw = 0
     ubyte @nozp key_mods = 0
 
+    ; A key that stays down comes again: after key_repeat_delay frames (1/60 s), then every
+    ; key_repeat_rate frames, as long as the program calls poll() (waiting for a key does).
+    ; The kernel reports a key once, and SuperBASIC repeats it the same way and with these
+    ; times.  Keys with a character or a code of their own repeat, the function keys and
+    ; the modifiers do not, and only the machine's own keyboard (another one repeats by
+    ; itself).  key_repeat = false turns it off (a game that reads keys).
+    bool @nozp key_repeat = true
+    ubyte @nozp key_repeat_delay = 30
+    ubyte @nozp key_repeat_rate = 3
+    ubyte @nozp repeat_key = 0        ; the key that is down (its character), 0: none
+    ubyte @nozp repeat_raw = 0
+    uword @nozp repeat_due = 0        ; f256.jiffies when it comes next
+
     ubyte @nozp joy0 = 0              ; bits set while pressed
     ubyte @nozp joy1 = 0
     word @nozp mouse_dx = 0           ; movement since the program last set these to 0
@@ -729,6 +742,12 @@ _fill       stz  P8ZP_SCRATCH_W1
     sub poll() -> bool {
         ; -- file one f256.event.  False when there was none.
         clock_update()
+        if repeat_key != 0 and ((jiffies - repeat_due) as word) >= 0 {
+            ; (the key that is down, once more: one for each call at most)
+            if key_repeat
+                key_put(repeat_key, repeat_raw)
+            repeat_due = jiffies + key_repeat_rate
+        }
         if not next_event()
             return false
         when f256.event.type {
@@ -736,12 +755,21 @@ _fill       stz  P8ZP_SCRATCH_W1
                 ; (the kernel sets META on the function keys too, which have an ASCII code)
                 if f256.event.key.flags & f256.event.key.META != 0 and f256.event.key.raw < 8
                     mod_keys |= 1 << f256.event.key.raw
-                else if f256.event.key.ascii != 0
-                    key_put(f256.event.key.ascii)
+                else if f256.event.key.ascii != 0 {
+                    key_put(f256.event.key.ascii, f256.event.key.raw)
+                    repeat_key = 0
+                    if f256.event.key.flags & f256.event.key.META == 0 and f256.event.key.keyboard == 0 {
+                        repeat_key = f256.event.key.ascii
+                        repeat_raw = f256.event.key.raw
+                        repeat_due = jiffies + key_repeat_delay
+                    }
+                }
             }
             f256.event.key.RELEASED -> {
                 if f256.event.key.flags & f256.event.key.META != 0 and f256.event.key.raw < 8
                     mod_keys &= ~(1 << f256.event.key.raw)
+                else if f256.event.key.raw == repeat_raw
+                    repeat_key = 0
             }
             f256.event.JOYSTICK -> {
                 joy0 = f256.event.joystick.joy0
@@ -773,11 +801,11 @@ _fill       stz  P8ZP_SCRATCH_W1
         }
     }
 
-    sub key_put(ubyte c) {
+    sub key_put(ubyte c, ubyte raw) {
         ubyte nxt = (key_head + 1) & 15
         if nxt != key_tail {
             keybuf[key_head] = c
-            keyraw[key_head] = f256.event.key.raw
+            keyraw[key_head] = raw
             keymod[key_head] = mod_keys
             key_head = nxt
         }
