@@ -30,7 +30,8 @@ register; `f256.machine_id()` is the register itself and `f256.is_2x()`
 is true with a core that runs the CPU at twice the speed.
 `f256.has_wifi()` (K2 and Jr.Jr.) and `f256.has_ethernet()` (K2) follow
 from the machine, so a program can choose a network driver when it runs.
-Run in MAME's F256K only so far.
+MAME's F256K reads `$12` (a K); an F256K2 with the 2x core reads `$91`
+(a K2, twice the speed).
 
 ## Events
 
