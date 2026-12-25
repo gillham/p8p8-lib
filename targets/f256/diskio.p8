@@ -139,6 +139,7 @@ diskio {
     bool iteration_in_progress = false
     bool write_iteration_in_progress = false
     str list_filetype = "prg"       ; "dir" or "prg"; always "prg" where has_types() is false
+    bool list_is_dir                ; the same as a bool (the name the Picocomputer's diskio has)
     const ubyte TYPE_ALL = 0
     const ubyte TYPE_FILES = 1
     const ubyte TYPE_DIRS = 2
@@ -178,11 +179,13 @@ diskio {
     ; ----- iterative file lister functions -----
 
     sub lf_start_list(uword pattern_ptr) -> bool {
-        ; -- start an iterative file listing with optional pattern matching.
+        ; -- start an iterative file listing with optional pattern matching (0 or "": everything).
         ;    note: only a single iteration loop can be active at a time!
         lf_end_list()
         list_which = TYPE_ALL
         list_pattern = pattern_ptr
+        if pattern_ptr != 0 and @(pattern_ptr) == 0
+            list_pattern = 0
         list_volume[0] = 0
         list_free = 0
         f256.args.directory.open.cookie = f256.request(0)
@@ -253,6 +256,7 @@ diskio {
                             list_size = peekl(&d_ext + 6)
                         else
                             list_size = (list_blocks as long) << 8
+                        list_is_dir = is_dir
                         list_filetype[0] = 'p'
                         list_filetype[1] = 'r'
                         list_filetype[2] = 'g'
@@ -314,6 +318,7 @@ diskio {
         }
         r_open = true
         r_eof = false
+        r_at_end = false
         rpos = 0
         rlen = 0
         last_status = ST_OK
@@ -393,6 +398,7 @@ diskio {
     sub rl_read() {
         rl_len = 0
         rl_status = 0
+        r_at_end = not r_open or not rl_fill()
         if r_open {
             while rl_fill() {
                 ubyte c = rbuf[rpos]
@@ -438,6 +444,14 @@ diskio {
         }}
     }
 
+    bool r_at_end
+
+    sub f_eof() -> bool {
+        ; -- true when the last f_readline found nothing more to read (as the Picocomputer's
+        ;    diskio has it: the line it gave then is not one of the file's)
+        return r_at_end
+    }
+
     sub f_seek(long position) -> bool {
         ; -- go to a place in the file that is read (the SD card only).  Returns success.
         ;    After the file's end was reached the kernel reads no more from it, so the file is
@@ -454,6 +468,7 @@ diskio {
         if f256.wait_answer() != f256.event.file.SEEK
             return false
         r_eof = false
+        r_at_end = false
         rpos = 0
         rlen = 0
         return true

@@ -639,8 +639,22 @@ _fill       stz  P8ZP_SCRATCH_W1
     uword @nozp on_net = 0
 
     ubyte[16] keybuf
+    ubyte[16] keyraw                  ; (each key's raw code and the modifiers when it was pressed)
+    ubyte[16] keymod
     ubyte @nozp key_head = 0
     ubyte @nozp key_tail = 0
+
+    ; The modifier keys that are down now, as poll() follows them: a bit for each key
+    ; (left and right Shift, Ctrl, Alt and the Foenix key, bits 0 to 7).
+    ubyte @nozp mod_keys = 0
+    const ubyte MOD_SHIFT  = %00000011
+    const ubyte MOD_CTRL   = %00001100
+    const ubyte MOD_ALT    = %00110000
+    const ubyte MOD_FOENIX = %11000000
+    ; Of the key that key_get() gave last: the kernel's raw code for it (the key, whatever
+    ; Shift made of it) and the modifiers as they were when it was pressed.
+    ubyte @nozp key_raw = 0
+    ubyte @nozp key_mods = 0
 
     ubyte @nozp joy0 = 0              ; bits set while pressed
     ubyte @nozp joy1 = 0
@@ -719,8 +733,16 @@ _fill       stz  P8ZP_SCRATCH_W1
             return false
         when f256.event.type {
             f256.event.key.PRESSED -> {
-                if f256.event.key.ascii != 0
+                if f256.event.key.flags & f256.event.key.META != 0 {
+                    if f256.event.key.raw < 8
+                        mod_keys |= 1 << f256.event.key.raw
+                }
+                else if f256.event.key.ascii != 0
                     key_put(f256.event.key.ascii)
+            }
+            f256.event.key.RELEASED -> {
+                if f256.event.key.flags & f256.event.key.META != 0 and f256.event.key.raw < 8
+                    mod_keys &= ~(1 << f256.event.key.raw)
             }
             f256.event.JOYSTICK -> {
                 joy0 = f256.event.joystick.joy0
@@ -756,6 +778,8 @@ _fill       stz  P8ZP_SCRATCH_W1
         ubyte nxt = (key_head + 1) & 15
         if nxt != key_tail {
             keybuf[key_head] = c
+            keyraw[key_head] = f256.event.key.raw
+            keymod[key_head] = mod_keys
             key_head = nxt
         }
     }
@@ -768,6 +792,8 @@ _fill       stz  P8ZP_SCRATCH_W1
         if key_head == key_tail
             return 0
         ubyte c = keybuf[key_tail]
+        key_raw = keyraw[key_tail]
+        key_mods = keymod[key_tail]
         key_tail = (key_tail + 1) & 15
         return c
     }

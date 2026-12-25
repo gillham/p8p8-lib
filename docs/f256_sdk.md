@@ -102,6 +102,13 @@ Commodore names: the first never waits, the second waits for a key (it
 does not edit a line).  `txt.input_chars()` reads a line, shows what is
 typed and takes Backspace.
 
+`poll()` follows the modifier keys too: `f256.mod_keys` has a bit for
+each one that is down now (`f256.MOD_SHIFT`, `MOD_CTRL`, `MOD_ALT`,
+`MOD_FOENIX` are the masks, each for the left and the right key).  And
+after `key_get()` (or `txt.waitkey()`), `f256.key_raw` is the kernel's raw
+code of the key it gave (the key itself: `b` for Shift+b) and
+`f256.key_mods` the modifiers as they were when it was pressed.
+
 The p8p8 keyboard scanner (`%import keyboard`) is not there for this
 machine yet.
 
@@ -134,7 +141,9 @@ IEC drives #8 and #9.  A name may hold a path (`"dir/file"`).
   `f_read_all`, `f_seek`, `f_close`), one for writing (`f_open_w`,
   `f_write`, `f_close_w`) and one directory listing (`lf_start_list`,
   `lf_next_entry`, `lf_end_list`), all at the same time.
-- `f_readline` takes lines that end in LF, CR or CR LF.
+- `f_readline` takes lines that end in LF, CR or CR LF.  `f_eof()` is
+  true when the last `f_readline` found nothing more to read, as on the
+  Picocomputer.
 - `f_seek` is for the SD card.  Once the file's end was reached the kernel
   reads no more from that file, so `f_seek` opens it again then: the name
   that was given to `f_open` must still be where it was.
@@ -153,7 +162,8 @@ IEC drives #8 and #9.  A name may hold a path (`"dir/file"`).
   one kind.  `diskio.has_types()` says whether that is so.  Where it is
   not (an older kernel, the IEC drives) `list_filetype` is always
   `"prg"`, the listings of files have everything and those of
-  directories nothing.
+  directories nothing.  `list_is_dir` is the same as a bool (the
+  Picocomputer's name for it).  A pattern of `""` is none.
 - `list_blocks` and `list_free` are in the device's blocks (256 bytes on
   the SD card).
 - `list_size` is the entry's size in bytes.  A kernel from October 2026
@@ -190,7 +200,8 @@ opened with that cookie; `f256.req_count` has the bytes read or written.
 
 The text screen is 80 by 60 at the start and is cleared then (the
 loader's text is still on it, and nothing says where its cursor was).
-`f256.set_screen_mode()` chooses 80 or 40 columns and 60 or 30 lines.
+`f256.set_screen_mode()` chooses 80 or 40 columns and 60 or 30 lines;
+`txt.width()` and `txt.height()` say which.
 Strings are in the ISO encoding.
 
 ## Not there yet

@@ -538,9 +538,9 @@ asmsub  plot  (ubyte col @ Y, ubyte row @ X) {
 }
 
 asmsub width() clobbers(X,Y) -> ubyte @A {
-    ; -- returns the text screen width (number of columns)
+    ; -- returns the text screen width (number of columns), as f256.set_screen_mode left it
     %asm {{
-        lda  DEFAULT_WIDTH
+        lda  f256.screen_width
         rts
     }}
 }
@@ -548,7 +548,7 @@ asmsub width() clobbers(X,Y) -> ubyte @A {
 asmsub height() clobbers(X, Y) -> ubyte @A {
     ; -- returns the text screen height (number of rows)
     %asm {{
-        lda  DEFAULT_HEIGHT
+        lda  f256.screen_height
         rts
     }}
 }
