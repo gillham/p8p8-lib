@@ -107,7 +107,7 @@ f256 {
     ; potentially could be at $04/$05 in reserved ZP area?
     ubyte screen_row = 0
     ubyte screen_col = 0
-    ubyte screen_color = $f2    ; default text/background color
+    ubyte screen_color = $e6    ; default text/background color: light blue on blue, as a C64 (the start loads its palette)
     ubyte inverse_mode = 0      ; draw reverse text
 
     asmsub chrout(ubyte character @ A) {
@@ -1334,8 +1334,32 @@ p8_sys_startup {
             lda  #<f256.event.packet
             sta  f256.event.dest+0
             stz  f256.event.dest+1
+            ; The text colours are whatever was loaded last (SuperBASIC's, or none at all
+            ; after a reset): they become the C64's sixteen, in its order (0 black, 1 white,
+            ; 2 red, ... 14 light blue, 15 light grey), foreground and background.
+            lda  f256.io_ctrl
+            pha
+            and  #%11111000         ; I/O page 0
+            sta  f256.io_ctrl
+            ldx  #63
+-           lda  _colours,x
+            sta  $d800,x            ; foreground
+            sta  $d840,x            ; background
+            dex
+            bpl  -
+            pla
+            sta  f256.io_ctrl
             ; the loader's text is still on the screen, and nothing says where its cursor was
+            ; (the variables do not have their values yet: the colour is given here too)
+            lda  #$e6
+            sta  f256.screen_color
             jmp  f256.clear_text
+_colours    ; blue, green, red, unused
+            .byte  $00,$00,$00,0,  $ff,$ff,$ff,0,  $38,$33,$81,0,  $c8,$ce,$75,0
+            .byte  $97,$3c,$8e,0,  $4d,$ac,$56,0,  $9b,$2c,$2e,0,  $71,$f1,$ed,0
+            .byte  $29,$50,$8e,0,  $00,$38,$55,0,  $71,$6c,$c4,0,  $4a,$4a,$4a,0
+            .byte  $7b,$7b,$7b,0,  $9f,$ff,$a9,0,  $eb,$6d,$70,0,  $b2,$b2,$b2,0
+            ; !notreached!
         }}
     }
 

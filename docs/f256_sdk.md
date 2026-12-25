@@ -203,6 +203,15 @@ The text screen is 80 by 60 at the start and is cleared then (the
 loader's text is still on it, and nothing says where its cursor was).
 `f256.set_screen_mode()` chooses 80 or 40 columns and 60 or 30 lines;
 `txt.width()` and `txt.height()` say which.
+
+A program's start loads the C64's sixteen colours into the text palette
+(foreground and background), in the C64's order: 0 black, 1 white, 2 red,
+3 cyan, 4 purple, 5 green, 6 blue, 7 yellow, 8 orange, 9 brown, 10 light
+red, 11 dark grey, 12 grey, 13 light green, 14 light blue, 15 light grey.
+So a colour number means the same however the program was started (from
+SuperBASIC, over the debug port, after a reset), and the same as on the
+other machines.  The text is light blue on blue at the start
+(`f256.screen_color` is `$e6`: the foreground in the high half).
 Strings are in the ISO encoding.
 
 ## Not there yet
