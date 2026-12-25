@@ -99,6 +99,7 @@ has `$1000` bytes) and whether overlays can be in its memory
 | Commander X16 | the banked RAM | used in place or copied; `ALWAYS` true |
 | MEGA65 | the attic RAM | copied by DMA; `ALWAYS` false (some boards have none) |
 | Picocomputer 6502 | XRAM, 64 KB | copied; `ALWAYS` true; an address is the far address |
+| Foenix F256 | the RAM beyond the program's 64 KB, 448 KB | used in place or copied; `ALWAYS` true; an address is the address in the RAM |
 | every other | nothing yet | `AVAILABLE` false |
 
 **The C128.**  With an REU everything is as on the C64.  Without one, `xmem`
@@ -116,6 +117,20 @@ controller.  A program's overlays are its first 128 KB, so address 0 of
 reaches (8 MB on a MEGA65 and in xmega65: 8,064 KB for `xmem`).  A board
 without attic RAM (the Nexys boards) has no extended memory: `init()` is
 false there.  Tried in xmega65 only.
+
+**The Foenix F256.**  The machine's RAM is in blocks of 8 KB; a program
+has blocks 0 to 5 and the kernel 6 and 7, and `xmem` has blocks `$08` to
+`$3f`, the 448 KB that every F256 has beyond that (the other 1.5 MB of a
+machine with 2 MB is not used yet).  An address is the address in the RAM
+itself, from `$010000`: the one the DMA controller, VICKY (a bitmap, a
+tile map, a sprite's pixels) and `farmem` take.  So a bitmap can be a
+region.  Copies go through the slot at `$a000`-`$bfff`: a program that
+uses `xmem` ends below `$a000` (the assembler says so when it does not).
+`xmem.map()` leaves the block there; `xdev.window(xdev.OWN_BLOCK)` is the
+program's own memory again.  A program that has chosen RAM for itself sets
+`xdev.first_block` and `xdev.end_block` before `xmem.init()`.  The RAM is
+not cleared between programs, so a kept region should be there for the
+next one: that was tried only as a second `init()` in one program.
 
 **The Picocomputer 6502.**  XRAM is the extended memory, all 64 KB of it
 by default, and on this machine it is also where the video, the keyboard's
@@ -438,7 +453,9 @@ a kept region.
 
 ## Tested
 
-`make reucheck` in the compiler's repository.  On the MEGA65, in xmega65,
+`make reucheck` in the compiler's repository.  On the F256, in MAME's
+F256K (`make f256cmp`) and on an F256K2: regions, copies over a block's end, a region in
+place, a second `init()`.  On the MEGA65, in xmega65,
 and on the C128 without an REU, in x128: regions, pages (and on the MEGA65
 the stream and the stack).  On the X16, in x16emu:
 regions with a second `init()`, the stream and the stack, pages in place,

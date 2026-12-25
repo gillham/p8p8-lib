@@ -214,10 +214,41 @@ other machines.  The text is light blue on blue at the start
 (`f256.screen_color` is `$e6`: the foreground in the high half).
 Strings are in the ISO encoding.
 
+## Memory beyond 64 KB
+
+Every F256 has 512 KB of RAM, of which a program sees 48 KB.  `%import
+xmem` gives out the rest (448 KB) by name, as on the other machines; see
+[xmem.md](xmem.md), "The Foenix F256".  A program that uses it ends below
+`$a000`.
+
+`%import farmem` copies and fills anywhere in the RAM with the DMA
+controller:
+
+    farmem.copy(source, target, count)      ; long, long, uword: the blocks may overlap
+    farmem.fill(target, count, value)       ; long, uword, ubyte
+
+An address is the address in the RAM (`$010000` is the first byte beyond
+the program's 64 KB), which is what `xmem` gives; the program's own memory
+is at its own addresses, below `$c000`.  The controller works in the
+vertical blank and stops the CPU meanwhile, so a copy waits up to a
+frame: one large copy is fast, many small ones are not (`xmem.stash` and
+`fetch` do not use it).
+
+A machine with 2 MB moves two bytes at a time, and its controller gets a
+copy wrong when one address is even and the other odd (seen on an F256K2
+with the 2x core; MAME's F256K does not show it).  `farmem.copy` has the
+CPU do such a copy on every machine, through the slot at `$a000`: some
+40 ms a kilobyte.  So a program that uses `farmem` ends below `$a000`
+too, and where speed matters the two addresses are both even or both odd.
+
+Both were run in MAME's F256K and on an F256K2.  The other 1.5 MB of an
+F256K2 are not `xmem`'s yet; `farmem` takes the addresses (both even or
+both odd only), which was not tried.
+
 ## Not there yet
 
-Floats, the keyboard scanner (`keyboard`), extended memory (`xmem`) over
-the MMU's blocks, the bitmap, sprites and tiles, sound, the network in this library (the
+Floats, the keyboard scanner (`keyboard`), the RAM above 512 KB for
+`xmem`, far variables (they need a 65816), the bitmap, sprites and tiles, sound, the network in this library (the
 kernel's calls and the `on_net` hook are there; sockets are the socket library's F256 driver), a 65816 in native
 mode, and a program in flash or on a cartridge.
 
