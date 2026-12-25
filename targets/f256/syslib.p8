@@ -1376,14 +1376,32 @@ _colours    ; blue, green, red, unused
     }
 
     asmsub  cleanup_at_exit() {
-        ; executed when the main subroutine does rts
+        ; executed when the main subroutine does rts, and by sys.exit: the machine starts
+        ; again (there is nothing to return to: sys.exit has dropped what was on the stack,
+        ; the address of the reset with it).  First the program's own block is at $a000
+        ; again, where an overlay's or one of xmem's may be.
         %asm {{
+            lda  f256.mem_ctrl
+            and  #3
+            sta  P8ZP_SCRATCH_B1
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            ora  P8ZP_SCRATCH_B1
+            ora  #$80
+            sta  f256.mem_ctrl
+            lda  #5
+            sta  $0d
+            lda  $03                ; (a block's upper bits, on a machine with 2 MB)
+            and  #%11110011
+            sta  $03
             lda  _exitcarry
             lsr  a
             lda  _exitcode
             ldx  _exitcodeX
             ldy  _exitcodeY
-            rts
+            jmp  sys.reset_system
 
             .section BSS
 _exitcarry  .byte ?
