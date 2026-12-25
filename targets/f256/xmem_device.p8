@@ -5,6 +5,9 @@
 ; 64 KB that the CPU sees.  A program has blocks 0 to 5 at $0000-$bfff, and the kernel
 ; has blocks 6 and 7.  Every F256 has 512 KB, blocks $00 to $3f: xmem's area is blocks
 ; $08 to $3f, 448 KB.  (The other 1.5 MB of a machine with 2 MB is not used here.)
+; A program's overlays are in the first of those blocks (overlay n is block 7+n), and the
+; area begins after the highest one: so programs that share kept regions have the same
+; number of overlays, or set first_block.
 ;
 ; An address of xmem is the address in the RAM itself: block $08 begins at $010000.
 ; It is what the machine's own devices take for an address too (the DMA controller,
@@ -28,18 +31,29 @@ xdev {
 
     const bool ALWAYS = true            ; every F256 has the memory
     const bool MAPPED = true            ; a block can be used where it is
-    const bool OVERLAYS = false         ; a program's overlays are not in this memory
+    const bool OVERLAYS = true          ; overlays can be kept in it
     const ubyte SLOTS = 126             ; the catalog is $1000 bytes: its head and 126 entries
 
     const uword WINDOW = $a000
     const uword BLOCK_SIZE = $2000
     const ubyte OWN_BLOCK = 5           ; what a program has at the window when it starts
 
-    ubyte first_block = $08             ; the area: from this block
+    ubyte first_block = 0               ; the area: from this block (0: the first that is
+                                        ;   not an overlay's, $08 without overlays)
     ubyte end_block = $40               ;   up to before this one
 
     sub detect() -> bool {
+        if first_block == 0
+            first_block = $08 + overlay_count()
         return first_block < end_block
+    }
+
+    ; the highest number of an overlay of the program; 0: it has none
+    asmsub overlay_count() -> ubyte @A {
+        %asm {{
+            lda  #p8_overlay_count
+            rts
+        }}
     }
 
     ; in pieces of 256 bytes, counted from address 0: where the area ends

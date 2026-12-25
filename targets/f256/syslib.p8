@@ -1330,6 +1330,18 @@ p8_sys_startup {
 
     asmsub  init_system_phase2()  {
         %asm {{
+            ; the MMU's table of blocks that is in use is open, so that $08-$0f are its
+            ; slots (the kernel starts a program so; overlays and xmem count on it)
+            lda  f256.mem_ctrl
+            and  #3
+            sta  P8ZP_SCRATCH_B1
+            asl  a
+            asl  a
+            asl  a
+            asl  a
+            ora  P8ZP_SCRATCH_B1
+            ora  #$80
+            sta  f256.mem_ctrl
             ; initialize kernel event interface
             lda  #<f256.event.packet
             sta  f256.event.dest+0

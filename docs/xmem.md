@@ -127,7 +127,10 @@ tile map, a sprite's pixels) and `farmem` take.  So a bitmap can be a
 region.  Copies go through the slot at `$a000`-`$bfff`: a program that
 uses `xmem` ends below `$a000` (the assembler says so when it does not).
 `xmem.map()` leaves the block there; `xdev.window(xdev.OWN_BLOCK)` is the
-program's own memory again.  A program that has chosen RAM for itself sets
+program's own memory again.  A program's overlays are in the first of
+those blocks (overlay n is block 7+n) and the area begins after the
+highest one, so programs that share kept regions have the same number
+of overlays.  A program that has chosen RAM for itself sets
 `xdev.first_block` and `xdev.end_block` before `xmem.init()`.  The RAM is
 not cleared between programs, so a kept region should be there for the
 next one: that was tried only as a second `init()` in one program.

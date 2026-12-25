@@ -245,6 +245,15 @@ Both were run in MAME's F256K and on an F256K2.  The other 1.5 MB of an
 F256K2 are not `xmem`'s yet; `farmem` takes the addresses (both even or
 both odd only), which was not tried.
 
+## Overlays
+
+`%overlay n` (p8p8's own, see the compiler's `docs/OVERLAYS.md`) puts a
+block's code into RAM block 7+n, which runs at `$a000`-`$bfff`: 8 KB
+each, overlays 1 to 56.  The overlays are segments of the program's own
+`.pgz`, so there is still one file and nothing else to load.  A program
+with overlays ends below `$a000`; `xmem` begins after the highest
+overlay's block.
+
 ## Not there yet
 
 Floats, the keyboard scanner (`keyboard`), the RAM above 512 KB for
