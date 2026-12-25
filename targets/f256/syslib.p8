@@ -287,6 +287,56 @@ _fill       stz  P8ZP_SCRATCH_W1
                                                 ; args.buf and args.buflen name the directory; with buflen 0 the
                                                 ; current one is written to args.buf (64 bytes) and buflen is its length
 
+    ; Which machine this is, by the machine ID register ($d6a7 in I/O page 0, read only).
+    ; (These have no variables: they are in every program.)
+    const ubyte MACHINE_OTHER = 0
+    const ubyte MACHINE_JR    = 1           ; F256 Jr.
+    const ubyte MACHINE_K     = 2           ; F256K
+    const ubyte MACHINE_JR2   = 3           ; F256 Jr.Jr. (the second Jr.)
+    const ubyte MACHINE_K2    = 4           ; F256K2
+
+    asmsub machine_id() clobbers(X) -> ubyte @A {
+        ; -- the register as it is: the machine and its memory map in bits 0-4, bit 5 set
+        ;    for a Jr.Jr., bit 7 for a core that runs the CPU at twice the speed.
+        %asm {{
+            lda  f256.io_ctrl
+            pha
+            and  #%11111000         ; I/O page 0, I/O on
+            sta  f256.io_ctrl
+            ldx  $d6a7
+            pla
+            sta  f256.io_ctrl
+            txa
+            rts
+        }}
+    }
+
+    sub machine() -> ubyte {
+        ; -- one of the MACHINE_ numbers above
+        when machine_id() & $3f {
+            $02, $03 -> return MACHINE_JR
+            $22, $23 -> return MACHINE_JR2
+            $12, $13 -> return MACHINE_K
+            $11, $14 -> return MACHINE_K2
+            else -> return MACHINE_OTHER
+        }
+    }
+
+    sub is_2x() -> bool {
+        ; -- true when the core runs the CPU at twice the speed (12 MHz)
+        return machine_id() & $80 != 0
+    }
+
+    sub has_wifi() -> bool {
+        ; -- true on the machines with the WiFi module (WIFI_CTRL, WIFI_DATA): K2 and Jr.Jr.
+        return machine() >= MACHINE_JR2
+    }
+
+    sub has_ethernet() -> bool {
+        ; -- true on the machine with the W6100 ethernet chip: the K2
+        return machine() == MACHINE_K2
+    }
+
     sub has_chdir() -> bool {
         ; -- true when the kernel has the Chdir call, and with it the attributes of directory
         ;    entries (the kernels of 2026).  Older ones have four BRKs there: do not call it then.
