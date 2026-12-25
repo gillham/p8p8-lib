@@ -124,6 +124,46 @@ bring_keeping
         ldy  save_y
         rts
 
+; For a program built with -ovsmall: the thunk of an ordinary subroutine is three
+; instructions (jsr p8_overlay_enter_N, jsr the subroutine, jmp leave), and what the
+; larger thunk does itself is here, once.  enter: A is the overlay, the caller's A is in
+; save_a; the overlay that was active goes onto the stack under the thunk's return
+; address.  X and Y are kept.  (The assembler leaves both out of a program that does
+; not use them.)
+enter   .proc
+        sta  wanted
+        pla
+        sta  wanted+1
+        pla
+        sta  wanted+2
+        lda  active
+        pha
+        lda  wanted+2
+        pha
+        lda  wanted+1
+        pha
+        lda  wanted
+        sta  active
+        cmp  current
+        beq  +
+        jsr  bring_keeping
++       lda  save_a
+        rts
+        .pend
+
+; the subroutine has returned: the overlay that was active before comes back
+leave   .proc
+        sta  save_a
+        pla
+        sta  active
+        beq  +
+        cmp  current
+        beq  +
+        jsr  bring_keeping
++       lda  save_a
+        rts
+        .pend
+
 ; overlay A into the window, unless it is there (0: whatever is there may stay)
 bring
         cmp  #0
