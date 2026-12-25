@@ -4,8 +4,9 @@
 Jr.) with a 65C02, under the TinyCore MicroKernel.  The program is a `.pgz`
 file, loaded at `$0200`, with the memory up to `$c000`.
 
-    p8c -target f256 -o hello.pgz hello.p8
+    p8c -target f256 hello.p8
 
+writes `hello.pgz`.
 Put it on the SD card and start it from SuperBASIC with `/- hello`; the
 kernel's `pexec` loads it.  When the program ends, the machine starts
 again as after a reset.
