@@ -336,6 +336,8 @@ pixels, a byte a pixel.  Several may show the same pixels.
     f256_sprites.show(0)
     f256_video.enable(f256_video.GRAPHICS | f256_video.SPRITES)
 
+With a 2x core there are 64 more, sprites 64 to 127 (`f256_sprites.count()`
+says how many the machine has; one that it does not have is not written).
 `picture` gives a sprite other pixels (the next picture of a movement),
 `hide` and `hide_all` take sprites away.  The chip's registers cannot be
 read, so the module keeps what it wrote.
@@ -346,6 +348,42 @@ that `xmem` gives out, or on `f256flat` data in a bank of the program.
 prints what is in the RAM; the picture in MAME's F256K was looked at (the
 sprite that is half off the left edge is not drawn there), the one on a
 real machine not yet.
+
+## Sound
+
+`%import f256_sound`.  Every F256 has two PSGs (three square waves and a
+noise each), two SIDs and, but for the first Jr., an OPL3:
+
+    f256_sound.psg_frequency(f256_sound.PSG_BOTH, 0, 440)   ; voice 0 of both PSGs: an A
+    f256_sound.psg_volume(f256_sound.PSG_BOTH, 0, 12)       ; 0 (silent) to 15
+    f256_sound.psg_noise(f256_sound.PSG_BOTH, f256_sound.NOISE_WHITE | f256_sound.NOISE_HIGH)
+    f256_sound.psg_volume(f256_sound.PSG_BOTH, 3, 8)        ; voice 3 is the noise
+    f256_sound.psg_quiet(f256_sound.PSG_BOTH)
+    f256_sound.sid(f256_sound.SID_LEFT, 24, 15)             ; a SID's register, as a C64's
+    f256_sound.opl(0, $20, $01)                             ; the OPL3: its bank, register, value
+
+`PSG_LEFT` and `PSG_RIGHT` are one PSG each; `psg_tone` takes the chip's
+own number (the pitch is 111860 Hz divided by it).  `make f256sound`
+records what MAME's F256K plays for `tests/f256/sound.p8` and says what
+is heard: the three pitches, the noise and the silence between.  The SIDs
+and the OPL3 are written as given; they were not tried.
+
+An F256K2 or a Jr2 (`f256_sound.has_pcm()`) also plays sampled sound
+through its codec, the VS1053b: 8-bit unsigned samples, mono, at a rate
+the program chooses, put into a FIFO of 2048 bytes as it has room.  The
+codec takes them at its own rate, which paces the sound:
+
+    f256_sound.pcm_start(16000)
+    repeat {
+        if f256_sound.pcm_room() >= 200         ; bytes the FIFO takes now
+            f256_sound.pcm_put(&samples, 200)
+        ...
+    }
+    f256_sound.pcm_stop()
+
+On an F256K2, 40000 samples at 8000 a second went through in 4.25 seconds
+(the FIFO and the chip hold three quarters of a second);
+`tests/f256hw/pcm.p8` is that test.  Nobody has listened to it yet.
 
 ## Flat memory (`-target f256flat`)
 
@@ -470,7 +508,7 @@ overlay's block.
 
 ## Not there yet
 
-Floats, the keyboard scanner (`keyboard`), far variables on a 65C02 (the target `f256flat` has them), sound, the network in this library (the
+Floats, the keyboard scanner (`keyboard`), far variables on a 65C02 (the target `f256flat` has them), the network in this library (the
 kernel's calls and the `on_net` hook are there; sockets are the socket library's F256 driver), a 65816 in native
 mode, and a program in flash or on a cartridge.
 
