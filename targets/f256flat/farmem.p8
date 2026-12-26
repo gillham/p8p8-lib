@@ -105,7 +105,8 @@ farmem {
             php
             sei
             clc
-            xce                     ; native mode
+            xce                     ; native mode, whatever it was
+            php
             phb                     ; (a block move leaves the data bank at the target's)
             rep  #$30
             lda  p8b_farmem.p8v_amount
@@ -114,8 +115,8 @@ farmem {
             jsr  p8b_farmem.p8v_mover
             sep  #$30
             plb
-            sec
-            xce                     ; and back
+            plp
+            xce                     ; the mode the program was in
             plp
             .cpu "default"
         }}

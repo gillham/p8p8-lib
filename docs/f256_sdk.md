@@ -287,24 +287,58 @@ and the library is the same.  What it adds:
   region that an `f256` program without overlays keeps is found here, and
   the other way round.
 
+- **Native mode.**  The program runs in the 65816's native mode from
+  start to end, with 8-bit registers as the library's code expects and
+  the compiler's 16-bit code for words (see below for what that takes on
+  this machine).
+
 What it does not have:
 
 - **Overlays.**  With flat memory on, the MMU no longer puts RAM into the
-  64 KB of bank 0 (the I/O at `$c000` and the kernel at `$e000` stay), and
-  code in another bank does not survive an interrupt: the kernel's
-  interrupt handler for the 65816's native mode is a bare `rti`, and in
-  emulation mode the CPU does not keep the bank.  (A program in native
-  mode with interrupts on stops for good: seen on an F256K2.)
-- **16-bit code.**  For the same reason the program stays in emulation
-  mode (`native65816 = never` in the target's file).  The block moves of
-  `farmem` are native with the interrupts off, 4 KB at a time, which is a
-  few milliseconds.
+  64 KB of bank 0.
 - `xdev.window()`, `xdev.block_of()` and the other names of the `f256`
   target's window.
+- **NMI and BRK** while the program runs: the kernel's monitor is not
+  reached from native mode.
 
-The kernel's calls and its interrupt handler switch flat memory off for
-themselves and back on (they save and restore `$00`), so the library, the
-clock and the events work as on `f256`.  A program's end switches it off.
+### Native mode on a kernel that has none
+
+The MicroKernel is 65C02 code.  Its handler for an interrupt in the
+65816's native mode is a bare `rti`, which acknowledges nothing: a program
+in native mode with interrupts on stops for good (seen on an F256K2).  So
+the library does this, at the program's start
+(`p8_sys_startup.native_install`):
+
+- The kernel is taken out of bank 0 while the program's own code runs: the
+  MMU's entry for `$e000` gets RAM (block 7), which with flat memory on is
+  the RAM at that address.  The last 256 bytes of that block, which the
+  kernel's FAT32 code does not use, are then `$ff00`-`$ffff`.
+- The 65816's vectors are written there.  An interrupt comes to the
+  library, which puts the kernel back, enters the kernel's own handler in
+  a way that returns, and takes the kernel away again.
+- Where the kernel's calls are (`$ff00` and up, four bytes each) there is
+  a `jsr` each to one routine, which puts the kernel back, makes the call
+  in emulation mode (the kernel lets interrupts in while it waits) and
+  returns in the mode it was called in.  So `jsr kernel.NextEvent` and the
+  like work as written, in the library and in a program's own assembly.
+- A program's end, `sys.exit` and a reset put the kernel back first.
+
+What a program must not do: move the stack out of page 1, change the
+direct page register, or read the kernel's memory at `$e000`-`$ffff` (it
+is not there; `f256.has_chdir()` knows).  The kernel's own handler and its
+calls switch flat memory off for themselves and back on (they save and
+restore `$00`).
+
+This counts on things the kernel does not promise: that block 7's last 256
+bytes are free, and how its handler tells a BRK from an interrupt.  It was
+run on the kernel of December 2026 (the fork's head).
+
+What it costs and gives, measured on an F256K2 against the same program in
+emulation mode: a loop of word arithmetic 36 frames for 41; a sieve, which
+goes between words and bytes all the time, 134 for 105 (the 16-bit code
+changes the register's width at each turn); 30000 calls of the kernel 60
+for 42.  A program for which that is a loss can have a target file of its
+own with `native65816 = never` and `p8_f256_native = 0`.
 
 A `.pgz` may have segments beyond 64 KB, which are loaded to their
 addresses in the RAM.  The kernel's `pexec` does that up to `$07ffff`

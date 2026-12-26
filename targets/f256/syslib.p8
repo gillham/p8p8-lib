@@ -337,10 +337,22 @@ _fill       stz  P8ZP_SCRATCH_W1
         return machine() == MACHINE_K2
     }
 
-    sub has_chdir() -> bool {
+    asmsub has_chdir() -> bool @A {
         ; -- true when the kernel has the Chdir call, and with it the attributes of directory
         ;    entries (the kernels of 2026).  Older ones have four BRKs there: do not call it then.
-        return @($ff1c) == $4c
+        %asm {{
+            .if p8_f256_native != 0
+            lda  p8_sys_startup.native_install._chdir   ; (the kernel is not at $e000 then)
+            .else
+            lda  $ff1c
+            .endif
+            cmp  #$4c
+            beq  +
+            lda  #0
+            rts
++           lda  #1
+            rts
+        }}
     }
 
     sub args() {
@@ -1393,12 +1405,204 @@ p8_sys_startup {
             ; (the variables do not have their values yet: the colour is given here too)
             lda  #$e6
             sta  f256.screen_color
+            .if p8_f256_native != 0
+            jsr  p8_sys_startup.native_install
+            .endif
             jmp  f256.clear_text
 _colours    ; blue, green, red, unused
             .byte  $00,$00,$00,0,  $ff,$ff,$ff,0,  $38,$33,$81,0,  $c8,$ce,$75,0
             .byte  $97,$3c,$8e,0,  $4d,$ac,$56,0,  $9b,$2c,$2e,0,  $71,$f1,$ed,0
             .byte  $29,$50,$8e,0,  $00,$38,$55,0,  $71,$6c,$c4,0,  $4a,$4a,$4a,0
             .byte  $7b,$7b,$7b,0,  $9f,$ff,$a9,0,  $eb,$6d,$70,0,  $b2,$b2,$b2,0
+            ; !notreached!
+        }}
+    }
+
+    asmsub  native_install() {
+        ; -- for a program that runs in the 65816's native mode (the target f256flat; the
+        ;    symbol p8_f256_native is 0 anywhere else and there is no code here then).
+        ;
+        ;    The kernel is 65C02 code: its handler for an interrupt in native mode is an rti,
+        ;    which acknowledges nothing and so never ends.  A program in native mode
+        ;    therefore runs without the kernel at $e000: with flat memory on, a slot of the
+        ;    MMU's table that has RAM in it is the RAM at that address, and block 7's last
+        ;    256 bytes, which the kernel's FAT32 code does not use, are at $ff00.  The
+        ;    65816's vectors are there, and they lead here:
+        ;    - an interrupt puts the kernel back, enters the kernel's own handler in a
+        ;      way that returns here, and takes the kernel away again;
+        ;    - where the kernel's calls are ($ff00-$ffe3, $fff0, four bytes each) there is
+        ;      a jsr to _call each, which puts the kernel back, makes the call in
+        ;      emulation mode (the kernel lets interrupts in while it waits) and comes
+        ;      back as it was.  So the library's code calls the kernel as it always did.
+        ;    A reset finds the kernel through the vector here too.
+        ;    Not there in native mode: NMI (the kernel's monitor) and BRK, which are ignored.
+        %asm {{
+            .if p8_f256_native != 0
+            .cpu "65816"
+            php
+            sei
+            lda  $ff1c
+            sta  _chdir             ; (f256.has_chdir() looks at the kernel's table)
+            lda  $0f
+            sta  _kernel            ; what the MMU has at $e000: the kernel's block
+            lda  #7
+            sta  $0f                ; RAM from here on
+            ldx  #0
+-           lda  #$20               ; jsr _call / rts
+            sta  $ff00,x
+            lda  #<_call
+            sta  $ff01,x
+            lda  #>_call
+            sta  $ff02,x
+            lda  #$60
+            sta  $ff03,x
+            inx
+            inx
+            inx
+            inx
+            cpx  #$e0
+            bne  -
+            ldx  #31
+-           lda  _vectors,x
+            sta  $ffe0,x
+            dex
+            bpl  -
+            plp
+            rts
+
+_vectors    jsr  _call              ; ffe0 the kernel's Clock.SetTime
+            rts
+            .word  _ignore          ; ffe4 native COP
+            .word  _ignore          ; ffe6 native BRK
+            .word  _ignore          ; ffe8 native ABORT
+            .word  _ignore          ; ffea native NMI
+            .word  0
+            .word  _native_irq      ; ffee native IRQ
+            jsr  _call              ; fff0 the kernel's Clock.SetTimer
+            rts
+            .word  _ignore          ; fff4 COP
+            .word  0
+            .word  _ignore          ; fff8 ABORT
+            .word  _ignore          ; fffa NMI
+            .word  _reset           ; fffc RESET
+            .word  _emu_irq         ; fffe IRQ and BRK in emulation mode
+
+_ignore     rti
+
+_reset      sei
+            lda  _kernel
+            sta  $0f
+            jmp  ($fffc)            ; (the kernel's own, now)
+
+            ; a call of the kernel: the stub's address is on the stack, two bytes
+            ; beyond the kernel's entry
+_call       php
+            sei
+            pha
+            phx
+            tsx
+            sec
+            lda  $0104,x
+            sbc  #2
+            sta  _target
+            lda  $0105,x
+            sbc  #0
+            sta  _target+1
+            lda  _kernel
+            sta  $0f
+            plx
+            sec
+            xce                     ; emulation mode; the carry is the mode it was
+            ror  _mode
+            pla
+            plp                     ; (interrupts as the caller had them)
+            jsr  _go
+            php
+            sei
+            pha
+            rol  _mode
+            xce                     ; the mode it was
+            lda  #7
+            sta  $0f
+            pla
+            plp
+            rts
+_go         jmp  (_target)
+
+            ; an interrupt in native mode
+_native_irq rep  #$30
+            .al
+            .xl
+            pha
+            phx
+            phy
+            phb
+            phd
+            lda  #0
+            tcd
+            sep  #$30
+            .as
+            .xs
+            phk
+            plb
+            lda  $0f
+            pha
+            lda  _kernel
+            sta  $0f
+            ; what the kernel's handler returns through with its rti: bank, address and
+            ; a status that is not a BRK's (bit 4 clear) and has the interrupts off
+            phk
+            pea  #_native_back
+            lda  #%00100100
+            pha
+            jmp  ($fffe)
+_native_back
+            sep  #$30
+            pla
+            sta  $0f
+            rep  #$30
+            .al
+            .xl
+            pld
+            plb
+            ply
+            plx
+            pla
+            rti
+            .as
+            .xs
+
+            ; an interrupt or a BRK in emulation mode, while the kernel is away (the
+            ; program's start and end, and the library's block moves do not let one in)
+_emu_irq    pha
+            lda  $0f
+            pha
+            lda  _kernel
+            sta  $0f
+            lda  #>_emu_back
+            pha
+            lda  #<_emu_back
+            pha
+            phx
+            tsx
+            lda  $0106,x            ; the status that was pushed: a BRK stays one
+            plx
+            ora  #%00000100
+            pha
+            jmp  ($fffe)
+_emu_back   pla
+            sta  $0f
+            pla
+            rti
+            .cpu "default"
+
+            .section BSS_NOCLEAR
+_kernel     .byte ?
+_chdir      .byte ?
+_mode       .byte ?
+_target     .word ?
+            .send BSS_NOCLEAR
+            .endif
             ; !notreached!
         }}
     }
@@ -1424,6 +1628,11 @@ _colours    ; blue, green, red, unused
             lda  $03                ; (a block's upper bits, on a machine with 2 MB)
             and  #%11110011
             sta  $03
+            .if p8_f256_native != 0
+            sei
+            lda  p8_sys_startup.native_install._kernel
+            sta  $0f                ; the kernel is at $e000 again
+            .endif
             lda  _exitcarry
             lsr  a
             lda  _exitcode
