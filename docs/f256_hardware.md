@@ -79,7 +79,11 @@ copies the text screen into RAM and waits.  After N seconds (10) the tool
 reads the copy back (which resets the machine) and prints the screen's
 lines.  It waits three seconds after each read for the machine to start
 again (`F256_PAUSE`, in seconds): with the core 02020113, reads that
-followed each other at once left the machine in the kernel's monitor.  The exit status is 124 when the program had
+followed each other at once left the machine in the kernel's monitor.
+With that core the machine was also seen there after the last read of a
+run with the pauses (`BRK @ 475d`, whatever the program was): the next
+program loads all the same, and the reset button brings SuperBASIC's
+prompt back.  The exit status is 124 when the program had
 not ended by then.  So a test is
 
     p8c -target f256 -o build/t.pgz tests/t.p8 && p8f256run --seconds 20 build/t.pgz | diff - tests/t.expected
