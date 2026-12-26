@@ -258,6 +258,59 @@ Both were run in MAME's F256K and on an F256K2, there also above 512 KB
 (2x core 02020113; with 02020105 the MMU did not reach that memory and
 `xmem` kept to 448 KB).
 
+## Flat memory (`-target f256flat`)
+
+An F256K2 or a Jr2 (the Wildbits/K2 and Jr2) has a 65816, and its 2x core
+has the RAM at 24-bit addresses too: `$00:0000` to `$1f:ffff`.  The target
+`f256flat` is `f256` with that switched on (SRAM_EN, bit 3 of the MMU's
+control register at `$00`, which the program's start sets) and 65816 code.
+The program is the same `.pgz` at `$0200` with the memory up to `$c000`,
+and the library is the same.  What it adds:
+
+- **A long is an address** anywhere in the 2 MB (p8p8's far memory):
+
+      &ubyte[256] table = $1e8000         ; a memory mapped array beyond 64 KB
+      @($012345) = 17                     ; so are @(), peek and poke
+      long at = xmem.reserve("map", 70000)
+      value = @(at + n)
+
+  An address that is a constant is one instruction with a long address;
+  one that the program works out goes through a pointer of three bytes.
+  The program's own memory is bank 0 (`&name` as a long is its address).
+- **`farmem`** copies and fills with the 65816's block moves, at any
+  addresses, even or odd, without the DMA controller and without waiting
+  for the vertical blank.
+- **`xmem`** has the same 1936 KB (from `$010000` to before `$1f4000`),
+  copied with block moves.  There is no window: a program may be as long
+  as the memory below `$c000`, and `xmem.map()` gives 0 (`xmem.MAPPED` is
+  false); the memory is read and written where it is, by its address.  A
+  region that an `f256` program without overlays keeps is found here, and
+  the other way round.
+
+What it does not have:
+
+- **Overlays.**  With flat memory on, the MMU no longer puts RAM into the
+  64 KB of bank 0 (the I/O at `$c000` and the kernel at `$e000` stay), and
+  code in another bank does not survive an interrupt: the kernel's
+  interrupt handler for the 65816's native mode is a bare `rti`, and in
+  emulation mode the CPU does not keep the bank.  (A program in native
+  mode with interrupts on stops for good: seen on an F256K2.)
+- **16-bit code.**  For the same reason the program stays in emulation
+  mode (`native65816 = never` in the target's file).  The block moves of
+  `farmem` are native with the interrupts off, 4 KB at a time, which is a
+  few milliseconds.
+- `xdev.window()`, `xdev.block_of()` and the other names of the `f256`
+  target's window.
+
+The kernel's calls and its interrupt handler switch flat memory off for
+themselves and back on (they save and restore `$00`), so the library, the
+clock and the events work as on `f256`.  A program's end switches it off.
+
+It takes a 2x core from 020200B1 on (August 2026).  MAME's F256K has a
+65C02, so there is no emulator of this target: `make f256flathw` runs its
+tests on a machine over the debug port (`tests/f256flat` and the far
+memory tests; run on an F256K2 with the core 02020113).
+
 ## Overlays
 
 `%overlay n` (p8p8's own, see the compiler's `docs/OVERLAYS.md`) puts a
@@ -269,7 +322,7 @@ overlay's block.
 
 ## Not there yet
 
-Floats, the keyboard scanner (`keyboard`), far variables (they need a 65816), the bitmap, sprites and tiles, sound, the network in this library (the
+Floats, the keyboard scanner (`keyboard`), far variables on a 65C02 (the target `f256flat` has them), the bitmap, sprites and tiles, sound, the network in this library (the
 kernel's calls and the `on_net` hook are there; sockets are the socket library's F256 driver), a 65816 in native
 mode, and a program in flash or on a cartridge.
 

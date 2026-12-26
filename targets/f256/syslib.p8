@@ -1368,7 +1368,7 @@ p8_sys_startup {
             asl  a
             asl  a
             ora  P8ZP_SCRATCH_B1
-            ora  #$80
+            ora  #$80 | p8_f256_flat    ; (f256flat: and the RAM by its 24-bit addresses)
             sta  f256.mem_ctrl
             ; initialize kernel event interface
             lda  #<f256.event.packet
