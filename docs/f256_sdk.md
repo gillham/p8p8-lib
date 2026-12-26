@@ -258,6 +258,48 @@ Both were run in MAME's F256K and on an F256K2, there also above 512 KB
 (2x core 02020113; with 02020105 the MMU did not reach that memory and
 `xmem` kept to 448 KB).
 
+## Graphics
+
+`%import graphics` is the library's graphics module, as on the other
+machines, on a picture of 320 by 240 pixels in 256 colours:
+
+    graphics.enable_bitmap_mode()
+    graphics.clear_screen(1, 6)             ; draw in white on blue
+    graphics.line(0, 0, 319, 239)
+    graphics.colors(2, 6)                   ; the stroke's colour from here on
+    graphics.disc(160, 120, 40)
+    graphics.disable_bitmap_mode()
+
+`plot`, `pget`, `horizontal_line`, `vertical_line`, `line`, `rect`,
+`fillrect`, `circle` and `disc` are there; what is outside of the picture
+is not drawn.  A colour is a number of palette 0, which
+`enable_bitmap_mode()` fills: 0 to 15 are the C64's sixteen as the text
+screen has them, 16 to 231 six steps each of red, green and blue
+(`16 + 36 * r + 6 * g + b`), 232 to 255 greys.  The text screen is shown
+over the picture with its background see-through, so `txt.print` still
+writes.
+
+The picture's 76,800 bytes are in the RAM beyond the program's 64 KB, in a
+region that `xmem` gives out (`graphics.pixels` is its address).  On
+`f256` a pixel is written through `xmem`'s window, so the program ends
+below `$a000`; on `f256flat` it is written where it is.
+
+`%import f256_video` is the video chip (VICKY) beyond the text screen,
+which `graphics` uses and a program can use by itself:
+
+    f256_video.show(f256_video.TEXT | f256_video.OVERLAY | f256_video.GRAPHICS | f256_video.BITMAPS)
+    f256_video.layers(f256_video.TILEMAP0, f256_video.TILEMAP1, f256_video.BITMAP0)    ; front, middle, back
+    f256_video.bitmap(0, address, 0)        ; bitmap 0: its pixels (a long) and its palette
+    f256_video.color(0, 17, 255, 128, 0)    ; palette 0's colour 17: red, green, blue
+    f256_video.colors(0, 0, &table, 16)     ; or many, four bytes each as the machine has them
+    f256_video.default_colors(1)
+    f256_video.background(0, 0, 64)
+    f256_video.border(255, 255, 255, 8, 8)
+
+Colour 0 of a layer is see-through.  Tile maps and sprites are not in the
+library yet.  Run in MAME's F256K (`f256`) and on an F256K2 (`f256flat`):
+`tests/f256/gfx.p8` prints the same sums of the picture's rows on both.
+
 ## Flat memory (`-target f256flat`)
 
 An F256K2 or a Jr2 (the Wildbits/K2 and Jr2) has a 65816, and its 2x core
@@ -381,7 +423,7 @@ overlay's block.
 
 ## Not there yet
 
-Floats, the keyboard scanner (`keyboard`), far variables on a 65C02 (the target `f256flat` has them), the bitmap, sprites and tiles, sound, the network in this library (the
+Floats, the keyboard scanner (`keyboard`), far variables on a 65C02 (the target `f256flat` has them), sprites and tiles, sound, the network in this library (the
 kernel's calls and the `on_net` hook are there; sockets are the socket library's F256 driver), a 65816 in native
 mode, and a program in flash or on a cartridge.
 
