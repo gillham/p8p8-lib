@@ -306,6 +306,12 @@ The kernel's calls and its interrupt handler switch flat memory off for
 themselves and back on (they save and restore `$00`), so the library, the
 clock and the events work as on `f256`.  A program's end switches it off.
 
+A `.pgz` may have segments beyond 64 KB, which are loaded to their
+addresses in the RAM.  The kernel's `pexec` does that up to `$07ffff`
+only: a segment above 512 KB was not loaded on an F256K2 (its loader has
+block numbers of 8 bits), while FoenixMgr's `run-pgz` over the debug port
+loaded it.  p8c writes no such segments for this target.
+
 It takes a 2x core from 020200B1 on (August 2026).  MAME's F256K has a
 65C02, so there is no emulator of this target: `make f256flathw` runs its
 tests on a machine over the debug port (`tests/f256flat` and the far
