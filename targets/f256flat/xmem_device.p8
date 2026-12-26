@@ -34,12 +34,30 @@ xdev {
     ubyte first_block = $08             ; the area: from this block
     ubyte end_block = $fa               ;   up to before this one (the monitor's are $fa to $ff)
 
+    bool known = false
+
+    ; the area begins after the program's overlays, which are banks of 64 KB from
+    ; $010000 on
     sub setup() {
+        if not known {
+            known = true
+            if first_block == $08
+                first_block = $08 + overlay_count() * 8
+        }
+    }
+
+    ; the highest number of an overlay of the program; 0: it has none
+    asmsub overlay_count() -> ubyte @A {
+        %asm {{
+            lda  #p8_overlay_count
+            rts
+        }}
     }
 
     ; a machine with 2 MB and a core that has the flat memory: the first byte beyond
     ; 64 KB is not the first byte of the program's own memory
     sub detect() -> bool {
+        setup()
         if not f256.is_2x() or f256.machine() < f256.MACHINE_JR2
             return false
         if f256.mem_ctrl & 8 == 0

@@ -292,10 +292,20 @@ and the library is the same.  What it adds:
   the compiler's 16-bit code for words (see below for what that takes on
   this machine).
 
+- **Overlays are banks of code.**  `%overlay n` (n from 1 to 7) puts a
+  block's code into bank n of the RAM: up to 64 KB each, 448 KB in all,
+  as segments of the program's `.pgz`.  Every bank is there all the time:
+  a call into another bank is a long jump and nothing is switched, so it
+  costs about thirty cycles and eleven bytes, and a call inside a bank is a
+  plain `jsr`.  Variables, strings and arrays stay in the main program
+  (bank 0 is the data bank), and so does the library.  Assembly of the
+  program's own in an overlay block may `jsr` anything by name: p8c makes
+  it a long call where the name is in another bank.  `xmem`'s area begins
+  after the highest overlay's bank.  See the compiler's
+  `docs/OVERLAYS.md`.
+
 What it does not have:
 
-- **Overlays.**  With flat memory on, the MMU no longer puts RAM into the
-  64 KB of bank 0.
 - `xdev.window()`, `xdev.block_of()` and the other names of the `f256`
   target's window.
 - **NMI and BRK** while the program runs: the kernel's monitor is not
