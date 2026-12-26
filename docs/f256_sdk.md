@@ -296,9 +296,56 @@ which `graphics` uses and a program can use by itself:
     f256_video.background(0, 0, 64)
     f256_video.border(255, 255, 255, 8, 8)
 
-Colour 0 of a layer is see-through.  Tile maps and sprites are not in the
-library yet.  Run in MAME's F256K (`f256`) and on an F256K2 (`f256flat`):
-`tests/f256/gfx.p8` prints the same sums of the picture's rows on both.
+Colour 0 of a layer is see-through.  Run in MAME's F256K (`f256`) and on
+an F256K2 (`f256flat`): `tests/f256/gfx.p8` prints the same sums of the
+picture's rows on both.
+
+### Tile maps
+
+`%import f256_tiles`: 8 tile sets and 3 tile maps.  A tile set is the
+pixels of up to 256 tiles of 8 by 8 or 16 by 16, a byte a pixel, one tile
+after the other (or a square picture of 16 by 16 tiles); a tile map is
+cells of two bytes, the tile's number and what it is drawn with.  40 by
+30 cells of 8 by 8 fill the screen, or 20 by 15 of 16 by 16; a map may be
+larger (up to 255 by 255) and is scrolled by pixels.
+
+    long pixels = xmem.reserve("tiles", 64 * 16)        ; 16 tiles of 8 by 8
+    f256_tiles.tile(pixels, 3, &picture, true)          ; tile 3's 64 bytes from the program
+    f256_tiles.set(0, pixels, false)                    ; tile set 0
+    long cells = xmem.reserve("map", 64 * 32 * 2)
+    ubyte with = f256_tiles.attributes(0, 0)            ; tile set 0, palette 0
+    f256_tiles.map(0, cells, 64, 32, true)              ; tile map 0: 64 by 32 cells of 8 by 8
+    f256_tiles.clear(0, 0, with)
+    f256_tiles.cell(0, 10, 5, 3, with)
+    f256_tiles.row(0, 0, 29, &numbers, 40, with)        ; 40 tile numbers from the program
+    f256_tiles.scroll(0, 4, 0)
+    f256_video.layers(f256_video.TILEMAP0, f256_video.TILEMAP1, f256_video.BITMAP0)
+    f256_video.enable(f256_video.GRAPHICS | f256_video.TILES)
+
+`cell_get` reads a cell back, `map_off` takes a map away.
+
+### Sprites
+
+`%import f256_sprites`: 64 sprites, each a square of 8, 16, 24 or 32
+pixels, a byte a pixel.  Several may show the same pixels.
+
+    long shape = xmem.reserve("ship", 256)
+    f256_sprites.pixels(shape, &picture, 256)           ; from the program's memory
+    f256_sprites.define(0, shape, f256_sprites.SIZE16, 0, 0)    ; layer 0 (in front), palette 0
+    f256_sprites.move(0, 100, 80)                       ; its top left corner; may be off the screen
+    f256_sprites.show(0)
+    f256_video.enable(f256_video.GRAPHICS | f256_video.SPRITES)
+
+`picture` gives a sprite other pixels (the next picture of a movement),
+`hide` and `hide_all` take sprites away.  The chip's registers cannot be
+read, so the module keeps what it wrote.
+
+Pixels and cells are given by their address in the RAM, a long: memory
+that `xmem` gives out, or on `f256flat` data in a bank of the program.
+`tests/f256/tiles.p8` puts a map and three sprites on the screen and
+prints what is in the RAM; the picture in MAME's F256K was looked at (the
+sprite that is half off the left edge is not drawn there), the one on a
+real machine not yet.
 
 ## Flat memory (`-target f256flat`)
 
@@ -423,7 +470,7 @@ overlay's block.
 
 ## Not there yet
 
-Floats, the keyboard scanner (`keyboard`), far variables on a 65C02 (the target `f256flat` has them), sprites and tiles, sound, the network in this library (the
+Floats, the keyboard scanner (`keyboard`), far variables on a 65C02 (the target `f256flat` has them), sound, the network in this library (the
 kernel's calls and the `on_net` hook are there; sockets are the socket library's F256 driver), a 65816 in native
 mode, and a program in flash or on a cartridge.
 
