@@ -349,6 +349,40 @@ prints what is in the RAM; the picture in MAME's F256K was looked at (the
 sprite that is half off the left edge is not drawn there), the one on a
 real machine not yet.
 
+### A program's pictures in its overlays
+
+Tile sets, sprites and maps are usually files.  A file included with
+`%asmbinary` in a block that has `%overlay n` is in that overlay's memory
+with the block's code, loaded with the program, and
+`xdev.overlay_address()` gives the address it has in the RAM, which is
+what the video chip takes: nothing is copied.
+
+    assets {
+        %overlay 2
+
+        ; (a subroutine that is never called: its place is the file's)
+        sub data() {
+            return
+            tiles:
+                %asmbinary "tiles.bin"
+            tiles_end:
+        }
+
+        sub tiles() -> uword {
+            return &assets.data.tiles
+        }
+    }
+
+    ...
+    f256_tiles.set(0, xdev.overlay_address(2, assets.tiles()), false)
+
+(`%import xmem_device` for `xdev`.)  On `f256flat` overlay n is bank n, up
+to 64 KB of code and files; on `f256` it is a block of 8 KB, so a file
+there is small, and larger ones are loaded into memory that `xmem` gives
+out.  `farmem`, `xmem` and `f256_pixels` take the same address.
+`tests/f256/bankdata.p8` reads a file's bytes back that way, in MAME's
+F256K and on an F256K2.
+
 ## Sound
 
 `%import f256_sound`.  Every F256 has two PSGs (three square waves and a

@@ -307,6 +307,15 @@ _wide       ; the block's two upper bits are bits 3 and 2 of $0003 (slot 5's)
         return BLOCK_SIZE - (lsw(at) & (BLOCK_SIZE - 1))
     }
 
+    ; Where something in an overlay is in the RAM: what a program has at `address` while
+    ; overlay n's code runs (its code, and binary data that is there with it), as the
+    ; address that the video chip and the copying routines take.  Overlay n is RAM
+    ; block 7+n, at $a000 while it runs.
+    sub overlay_address(ubyte overlay, uword address) -> long {
+        long block = overlay + 7
+        return (block << 13) + (address - WINDOW)
+    }
+
     sub say_full() {
         txt.print("the memory beyond 64 kb is full of kept data")
     }

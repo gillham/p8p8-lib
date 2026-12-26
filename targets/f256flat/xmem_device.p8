@@ -156,6 +156,13 @@ xdev {
         return 0
     }
 
+    ; Where something in an overlay is in the RAM: what a program has at `address` in
+    ; overlay n (its code, and binary data that is there with it), as the address that
+    ; the video chip and the copying routines take.  Overlay n is bank n.
+    sub overlay_address(ubyte overlay, uword address) -> long {
+        return mklong2(overlay, address)
+    }
+
     sub say_full() {
         txt.print("the memory beyond 64 kb is full of kept data")
     }
