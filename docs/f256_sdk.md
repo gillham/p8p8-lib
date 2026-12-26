@@ -304,6 +304,15 @@ and the library is the same.  What it adds:
   after the highest overlay's bank.  See the compiler's
   `docs/OVERLAYS.md`.
 
+- **Faster memory and text.**  `sys.memcopy`, `sys.memset` and the
+  screen's scrolling use the 65816's block move, and `txt.print` writes a
+  run of characters straight into the screen's two matrices, which are
+  both at long addresses (`$f04000`, `$f06000`) while the I/O is moved up
+  for the moment (bit 4 of `$01`).  Measured on an F256K2 against `f256`,
+  in frames: 200 copies of 8000 bytes 54 for 127, 400 fills 107 for 168,
+  500 strings of 75 characters 10 for 29, 300 scrolled lines 97 for 128.
+  A single `txt.chrout` and `txt.clear_screen` are as fast as they were.
+
 What it does not have:
 
 - `xdev.window()`, `xdev.block_of()` and the other names of the `f256`

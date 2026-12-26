@@ -68,6 +68,32 @@ save_SCRATCH_PTR	.word  ?
         ;       the cx16 specific kernal routine `memory_copy` (make sure kernal rom is banked in).
         ; note: can't be inlined because is called from asm as well.
         %asm {{
+            .if p8_native65816 != 0
+            ; (a program in the 65816's native mode, as p8c says: the CPU's block move)
+            sta  P8ZP_SCRATCH_W1
+            sty  P8ZP_SCRATCH_W1+1
+            ora  P8ZP_SCRATCH_W1+1
+            beq  +                      ; nothing to copy
+            clc
+            xce                     ; (native mode for the move, whatever it was)
+            php
+            phb
+            rep  #$30
+            .al
+            .xl
+            lda  P8ZP_SCRATCH_W1
+            dea
+            ldx  cx16.r0
+            ldy  cx16.r1
+            mvn  #0, #0
+            sep  #$30
+            .as
+            .xs
+            plb
+            plp
+            xce
++           rts
+            .endif
             ldx  cx16.r0
             stx  P8ZP_SCRATCH_W1        ; source in ZP
             ldx  cx16.r0+1
@@ -116,6 +142,42 @@ _longcopy
 
     asmsub memset(uword mem @R0, uword numbytes @R1, ubyte value @A) clobbers(A,X,Y) {
         %asm {{
+            .if p8_native65816 != 0
+            ; (a program in the 65816's native mode: the first byte, and the CPU's block
+            ; move for each byte from the one before it)
+            ldx  cx16.r1
+            bne  +
+            ldx  cx16.r1+1
+            bne  +
+            rts                         ; nothing to set
++           ldy  cx16.r0
+            sty  P8ZP_SCRATCH_W1
+            ldy  cx16.r0+1
+            sty  P8ZP_SCRATCH_W1+1
+            sta  (P8ZP_SCRATCH_W1)
+            clc
+            xce                     ; (native mode for the move, whatever it was)
+            php
+            phb
+            rep  #$30
+            .al
+            .xl
+            lda  cx16.r1
+            dea
+            beq  +                      ; one byte
+            dea
+            ldx  P8ZP_SCRATCH_W1
+            txy
+            iny
+            mvn  #0, #0
++           sep  #$30
+            .as
+            .xs
+            plb
+            plp
+            xce
+            rts
+            .endif
             ldy  cx16.r0
             sty  P8ZP_SCRATCH_W1
             ldy  cx16.r0+1

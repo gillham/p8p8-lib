@@ -12,6 +12,80 @@ txt {
     		sta  P8ZP_SCRATCH_W2
     		sty  P8ZP_SCRATCH_W2+1
     		ldy  #0
+            .if p8_f256_native != 0
+            ; The 65816 with flat memory: a run of plain characters on one row goes
+            ; straight into the two matrices, which are both there at $f0:4000 and
+            ; $f0:6000 while the I/O is moved up (bit 4 of $01), by one 16-bit index.
+            ; A row's last cell, a new line and the end are f256.chrout's as always.
+_run        phx
+            ; the cell of the cursor, as an address of the page at $c000 (chrout's way)
+            lda  f256.screen_row
+            ldx  f256.screen_width
+            cpx  #40
+            beq  +
+            asl  a
++           asl  a
+            tax
+            lda  f256.chrout._rows+1,x
+            sta  P8ZP_SCRATCH_W1+1
+            lda  f256.chrout._rows,x
+            clc
+            adc  f256.screen_col
+            sta  P8ZP_SCRATCH_W1
+            bcc  +
+            inc  P8ZP_SCRATCH_W1+1
++           ; the colour, turned round where the text is inverse
+            lda  f256.screen_color
+            ldx  f256.inverse_mode
+            beq  +
+            asl  a
+            adc  #$80
+            rol  a
+            asl  a
+            adc  #$80
+            rol  a
++           sta  P8ZP_SCRATCH_B1
+            lda  f256.io_ctrl
+            pha
+            ora  #%00010000
+            sta  f256.io_ctrl
+            clc
+            xce                     ; (native mode, whatever it was)
+            php
+            rep  #$10
+            .xl
+            ldx  P8ZP_SCRATCH_W1
+-           lda  f256.screen_col
+            ina
+            cmp  f256.screen_width
+            bcs  _stop              ; the row's last cell
+            lda  (P8ZP_SCRATCH_W2),y
+            beq  _stop
+            cmp  #$0d
+            beq  _stop
+            cmp  #$0a
+            beq  _stop
+            sta  @l $f04000-f256.Screen,x
+            lda  P8ZP_SCRATCH_B1
+            sta  @l $f06000-f256.Screen,x
+            inx
+            iny
+            inc  f256.screen_col
+            bra  -
+_stop       sep  #$10
+            .xs
+            plp
+            xce
+            pla
+            sta  f256.io_ctrl
+            plx
+            lda  (P8ZP_SCRATCH_W2),y
+            beq  +
+            jsr  cbm.CHROUT
+            iny
+            bne  _run
++           rts
+            .endif
 -	    	lda  (P8ZP_SCRATCH_W2),y
     		beq  +
     		jsr  cbm.CHROUT

@@ -157,11 +157,10 @@ _charptr = P8ZP_SCRATCH_W1
             asl
             sta  P8ZP_SCRATCH_B1    ; save low nibble as high nibble
             lda  screen_color
-            clc
-            ror
-            ror
-            ror
-            ror
+            lsr  a
+            lsr  a
+            lsr  a
+            lsr  a
             clc
             adc  P8ZP_SCRATCH_B1
             clc
@@ -209,7 +208,30 @@ _rows       .word  f256.Screen + range(0, 4800, 40)
             stz  screen_row
             stz  screen_col
             rts
-_fill       stz  P8ZP_SCRATCH_W1
+_fill
+            .if p8_f256_native != 0
+            ; (the 65816's block move: each byte from the one before it)
+            sta  f256.Screen
+            clc
+            xce                     ; (native mode for the move, whatever it was)
+            php
+            phb
+            rep  #$30
+            .al
+            .xl
+            lda  #DEFAULT_WIDTH*DEFAULT_HEIGHT-2
+            ldx  #f256.Screen
+            ldy  #f256.Screen+1
+            mvn  #0, #0
+            sep  #$30
+            .as
+            .xs
+            plb
+            plp
+            xce
+            rts
+            .endif
+            stz  P8ZP_SCRATCH_W1
             ldx  #>f256.Screen
             stx  P8ZP_SCRATCH_W1+1
             ldx  #19                ; 80 x 60 in 19 pages
@@ -232,6 +254,43 @@ _fill       stz  P8ZP_SCRATCH_W1
         ;      contents of the bottom row are unchanged, you should refill/clear this yourself
         ;      Carry flag determines if screen color data must be scrolled too
         %asm {{
+            .if p8_f256_native != 0
+            ; (the 65816's block move, a matrix at a time)
+            phy
+            lda  f256.io_ctrl
+            pha
+            php
+            lda  #2
+            sta  f256.io_ctrl       ; the characters
+            jsr  _rows_up
+            plp
+            bcc  +
+            lda  #3
+            sta  f256.io_ctrl       ; the colours
+            jsr  _rows_up
++           pla
+            sta  f256.io_ctrl
+            ply
+            rts
+_rows_up    clc
+            xce                     ; (native mode for the move, whatever it was)
+            php
+            phb
+            rep  #$30
+            .al
+            .xl
+            lda  #DEFAULT_WIDTH*DEFAULT_HEIGHT-1    ; (with the row after the last, as below: it is empty)
+            ldx  #f256.Screen+DEFAULT_WIDTH
+            ldy  #f256.Screen
+            mvn  #0, #0
+            sep  #$30
+            .as
+            .xs
+            plb
+            plp
+            xce
+            rts
+            .else
             bcc  _scroll_screen
 
     +               ; scroll the screen and the color memory
@@ -271,6 +330,8 @@ _fill       stz  P8ZP_SCRATCH_W1
             lda #0
             sta f256.io_ctrl        ; restore I/O configuration
             rts
+            .endif
+            ; !notreached!
         }}
     }
 
@@ -1549,15 +1610,23 @@ _native_irq rep  #$30
             pha
             lda  _kernel
             sta  $0f
-            ; what the kernel's handler returns through with its rti: bank, address and
-            ; a status that is not a BRK's (bit 4 clear) and has the interrupts off
-            phk
-            pea  #_native_back
+            ; The kernel's handler runs in emulation mode: it lets interrupts in again
+            ; while it does its own work, and one in native mode would go to its rti.
+            ; (The stack is in page 1, so the mode costs nothing that is not saved.)
+            ; What it returns through with its rti: an address and a status that is not
+            ; a BRK's (bit 4 clear) and has the interrupts off.
+            sec
+            xce
+            lda  #>_native_back
+            pha
+            lda  #<_native_back
+            pha
             lda  #%00100100
             pha
             jmp  ($fffe)
 _native_back
-            sep  #$30
+            clc
+            xce
             pla
             sta  $0f
             rep  #$30
