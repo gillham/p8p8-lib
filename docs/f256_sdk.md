@@ -404,7 +404,10 @@ noise each), two SIDs and, but for the first Jr., an OPL3:
 own number (the pitch is 111860 Hz divided by it).  `make f256sound`
 records what MAME's F256K plays for `tests/f256/sound.p8` and says what
 is heard: the three pitches, the noise and the silence between.  The SIDs
-and the OPL3 are written as given; they were not tried.
+and the OPL3 were heard on an F256K2 (`tests/f256hw/edges.p8` in p8p8: a
+sawtooth from each SID, the two-operator test tone of an AdLib card from
+the OPL3).  Both SIDs came out of both sides there, whatever their names
+say.
 
 An F256K2 or a Jr2 (`f256_sound.has_pcm()`) also plays sampled sound
 through its codec, the VS1053b: 8-bit unsigned samples, mono, at a rate
