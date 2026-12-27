@@ -547,6 +547,18 @@ each, overlays 1 to 56.  The overlays are segments of the program's own
 with overlays ends below `$a000`; `xmem` begins after the highest
 overlay's block.
 
+With `-target f256flat` an overlay is a bank of 64 KB (the compiler's
+`docs/OVERLAYS.md`).
+One thing seen on an F256K2 (core 02020113) with a driver for the Ethernet
+chip: code that runs in a bank other than 0 and reads the chip's data
+register (`$d8c8`, which hands out the next byte of a buffer at every
+read) gets the byte before, so the first one comes twice; the same
+instructions in bank 0 read it right, and the register's place among the
+flat addresses (`$f018c8`) gives no byte of the buffer at all.  It looks
+like the machine's own doing and not the code's.  Until more is known, a
+loop that reads or writes a register of that kind belongs in a block
+without `%overlay`.  The library's own code is all in bank 0.
+
 ## Not there yet
 
 Floats, the keyboard scanner (`keyboard`), far variables on a 65C02 (the target `f256flat` has them), the network in this library (the
