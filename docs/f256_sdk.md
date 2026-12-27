@@ -307,7 +307,11 @@ pixels of up to 256 tiles of 8 by 8 or 16 by 16, a byte a pixel, one tile
 after the other (or a square picture of 16 by 16 tiles); a tile map is
 cells of two bytes, the tile's number and what it is drawn with.  40 by
 30 cells of 8 by 8 fill the screen, or 20 by 15 of 16 by 16; a map may be
-larger (up to 255 by 255) and is scrolled by pixels.
+larger (up to 255 by 255) and is scrolled by pixels.  The chip does not
+start again at the map's top or left edge: a map has to cover the screen
+and as far as it is scrolled, or the rows beyond it show whatever is in
+the RAM after the map (seen on an F256K2).  `tests/f256hw/demo.p8` in
+p8p8 is a scrolling map with sprites and a tone, to look at on a machine.
 
     long pixels = xmem.reserve("tiles", 64 * 16)        ; 16 tiles of 8 by 8
     f256_tiles.tile(pixels, 3, &picture, true)          ; tile 3's 64 bytes from the program
