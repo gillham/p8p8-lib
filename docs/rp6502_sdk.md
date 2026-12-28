@@ -84,6 +84,18 @@ console as it is, with a carriage return in front of every line feed (the
 terminal needs it), so the output of `rp6502-emu --headless` has lines
 that end in CR LF.
 
+**The screen is a terminal.**  `txt.clear_screen`, `home`, `plot`, `column`,
+`color` (0-7 the terminal's colours, 8-15 the bright ones), `rvs_on`,
+`rvs_off`, `setchr` and `setcc` send ANSI sequences.  `txt.width()` and
+`height()` give 80 and 30, the console on the machine's monitor.  There is
+no screen memory and the cursor's place is not known to the program, so
+the rest of what the Commodore machines' `textio` has is not there (`row`,
+`get_column`, `get_row`, `get_cursor`, `getchr`, `getclr`, `setclr`,
+`fill_screen`, `clear_screenchars`, `clear_screencolors`, the four
+`scroll_` routines): a program that calls one gets an error at its line.
+A text screen that the program can read and write is `rp6502_vga`'s, in the
+XRAM (section 7).
+
 ## 3. Files: `diskio`
 
 The names of the library's `diskio` on other machines, on the system's
@@ -232,7 +244,8 @@ rp6502_xram.fill($0000, $11, 25600)
 rp6502_vga.bitmap_config($ff00, 320, 160, $0000, rp6502_vga.BUILTIN)
 void rp6502_vga.bitmap(rp6502_vga.BPP4, $ff00, 0, 0, 160)   ; plane 0, scanlines 0 to 159
 void rp6502_vga.terminal(0, 160, 240)                   ; the console's text below
-txt.print("\x0cYou are standing in an open field.\n")
+txt.clear_screen()
+txt.print("You are standing in an open field.\n")
 ```
 
 A scanline range is its first line and one past its last; 0 for the last is
