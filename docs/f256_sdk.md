@@ -216,6 +216,17 @@ loader's text is still on it, and nothing says where its cursor was).
 `f256.set_screen_mode()` chooses 80 or 40 columns and 60 or 30 lines;
 `txt.width()` and `txt.height()` say which.
 
+The start sets 80 by 60 (it clears the two doubling bits of VICKY's
+`$d001` and leaves the register's other bits), and so does the end of a
+program, before the machine starts again.  The register keeps its value
+over a reset that is not the button's, and neither the kernel nor
+SuperBASIC sets it: without this a program started after one that was in
+40 columns would be in 40 columns too, and SuperBASIC would print for 80
+columns on a screen of 40.  A program that wants 40 columns asks for
+them after its start, also when the program that started it had them.
+A reset over the debug port in the middle of a 40 column program leaves
+SuperBASIC so; the next program's start puts it right.
+
 A program's start loads the C64's sixteen colours into the text palette
 (foreground and background), in the C64's order: 0 black, 1 white, 2 red,
 3 cyan, 4 purple, 5 green, 6 blue, 7 yellow, 8 orange, 9 brown, 10 light

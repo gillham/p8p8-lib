@@ -1421,7 +1421,6 @@ p8_sys_startup {
             sei
             cld
             clc
-            ; TODO reset screen mode etc etc?
             clv
             ; TODO what about IRQ handler?
             cli
@@ -1460,6 +1459,11 @@ p8_sys_startup {
             sta  $d840,x            ; background
             dex
             bpl  -
+            ; 80 columns and 60 lines, as the variables say: VICKY keeps what the last
+            ; program chose over a reset that is not the button's, and nobody else sets it
+            lda  $d001
+            and  #%11111001         ; neither doubling bit
+            sta  $d001
             pla
             sta  f256.io_ctrl
             ; the loader's text is still on the screen, and nothing says where its cursor was
@@ -1702,6 +1706,13 @@ _target     .word ?
             lda  p8_sys_startup.native_install._kernel
             sta  $0f                ; the kernel is at $e000 again
             .endif
+            ; 80 columns and 60 lines again: what starts next (SuperBASIC) does not set it
+            lda  f256.io_ctrl
+            and  #%11111000         ; I/O page 0
+            sta  f256.io_ctrl
+            lda  $d001
+            and  #%11111001
+            sta  $d001
             lda  _exitcarry
             lsr  a
             lda  _exitcode
