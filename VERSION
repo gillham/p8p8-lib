@@ -1,5 +1,5 @@
 prog8lib/ is compiler/res/prog8lib of https://github.com/irmen/prog8
-at commit 660915201e0a4a36a60fde501400c96cc2a4d874 (master, 2026-12-16, after the 14.0 release), unchanged.
+at commit ee87dea64ae6a92cc41eae6cba8fab1ebcbea342 (master, 2026-12-30, after the 14.0 release), unchanged.
 targets/llvm16, llvm32 and llvm64 are compiler/res/prog8lib/llvm* of the LLVM branch,
 and triples/ is from its codeCore/res/prog8lib/llvm-triples,
-https://github.com/gillham/prog8, at commit 14c683091 (2026-12-15).
+https://github.com/gillham/prog8, at commit 27c122221 (2026-12-30).

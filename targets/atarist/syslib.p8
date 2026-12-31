@@ -3,6 +3,7 @@
 
 %option no_symbol_prefixing, ignore_unused
 %import shared_m68k_memory_routines
+%import shared_m68k_endian_helpers
 
 tos {
     %option force_output

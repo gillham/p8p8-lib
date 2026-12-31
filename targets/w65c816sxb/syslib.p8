@@ -557,3 +557,5 @@ _exitcodeY  .byte ?
     }
 
 }
+
+%import shared_endian_helpers

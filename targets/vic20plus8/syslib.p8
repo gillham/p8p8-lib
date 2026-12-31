@@ -1114,3 +1114,5 @@ asmsub  enable_runstop_and_charsetswitch() clobbers(A) {
 }
 
 }
+
+%import shared_endian_helpers

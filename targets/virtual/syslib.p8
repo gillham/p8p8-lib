@@ -479,3 +479,5 @@ cx16 {
         return 1
     }
 }
+
+%import shared_endian_helpers

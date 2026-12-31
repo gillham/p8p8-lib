@@ -654,3 +654,5 @@ p8_sys_startup {
     }
 
 }
+
+%import shared_endian_helpers

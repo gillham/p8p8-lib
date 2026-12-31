@@ -411,3 +411,5 @@ cx16 {
     &bool r14bH = $ff001d
     &bool r15bH = $ff001f
 }
+
+%import shared_llvm_endian_helpers
