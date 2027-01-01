@@ -1,5 +1,5 @@
 ; The entries of Slate's runtime library in ROM: -target slate.  MADE BY tools/slatert.py
-; from Slate's include/runtime.inc (draft $8003); do not change it by hand.
+; from Slate's include/runtime.inc (draft $8004); do not change it by hand.
 ;
 ; The library is a ROM bank that the system has selected when a program starts.  An
 ; entry is called with 16-bit registers; rt.entry does that for a Prog8 program:
@@ -11,7 +11,7 @@ rt {
     %option no_symbol_prefixing, ignore_unused
 
     const uword BANK = $0010    ; its ROM bank
-    const uword DRAFT = $8003    ; the draft this file describes; the top bit goes when it is none
+    const uword DRAFT = $8004    ; the draft this file describes; the top bit goes when it is none
     const uword UPPER = $8000    ; A-Z instead of a-z
     const uword OUT_HANDLE = $0000    ; where it is written to, or OUT_NONE: the text stays in the
     const uword OUT_BUFFER = $0002    ; address of the buffer
@@ -105,6 +105,21 @@ rt {
     const uword OUT_FLUSH = $c1ce    ; X = block: write what is in it. Without a handle: nothing happens
     const uword OUT_FORMAT = $c1d1    ; A = template, X = block, Y = address of its arguments
     const uword OUT_NUMBER = $c1d4    ; A = number, X = block, r0 = how: its base, 2-36, + OUT_WIDTH * the least width, 0-63, + any of the others. Carry set, A = E_ARG: not such a base
+    const uword SORT_U8 = $c1e0    ; A = bytes, Y = how many
+    const uword SORT_S8 = $c1e3    ; the same, signed
+    const uword SORT_U16 = $c1e6    ; A = words, Y = how many
+    const uword SORT_S16 = $c1e9    ; the same, signed
+    const uword SORT_U16_SPLIT = $c1ec    ; A = low bytes, X = high bytes, Y = how many
+    const uword SORT_S16_SPLIT = $c1ef    ; the same, signed
+    const uword SEARCH_U8 = $c1f8    ; A = bytes, Y = how many, r0 = value -> A = index
+    const uword SEARCH_S8 = $c1fb    ; the same, signed
+    const uword SEARCH_U16 = $c1fe    ; A = words, Y = how many, r0 = value -> A = index
+    const uword SEARCH_S16 = $c201    ; the same, signed
+    const uword SEARCH_U16_SPLIT = $c204    ; A = low bytes, X = high bytes, Y = how many, r0 = value -> A = index
+    const uword SEARCH_S16_SPLIT = $c207    ; the same, signed
+    const uword RND_SEED = $c210    ; X = state, A, Y = seed, any 32 bits
+    const uword RND16 = $c213    ; X = state -> A = next number, 0-65535
+    const uword RND_BELOW = $c216    ; X = state, A = limit -> A = number from 0 to limit - 1; limit 0: 0
 
     ; Calls an entry (rt.entry: "call" is a builtin of the language).  What the library takes in A is the argument; X is cx16.r10, Y is
     ; cx16.r11, and r0-r7 are cx16.r0-r7.  Returns the carry and what the library left

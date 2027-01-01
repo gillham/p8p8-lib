@@ -1,7 +1,7 @@
 ; The entries of Slate's runtime library in ROM, for the library's assembly.  MADE BY
-; tools/slatert.py from Slate's include/runtime.inc (draft $8003); do not change it by hand.
+; tools/slatert.py from Slate's include/runtime.inc (draft $8004); do not change it by hand.
 RT_BANK = $0010
-RT_DRAFT = $8003
+RT_DRAFT = $8004
 RT_UPPER = $8000
 OUT_HANDLE = $0000
 OUT_BUFFER = $0002
@@ -94,3 +94,18 @@ RT_OUT_BYTES = $c1cb
 RT_OUT_FLUSH = $c1ce
 RT_OUT_FORMAT = $c1d1
 RT_OUT_NUMBER = $c1d4
+RT_SORT_U8 = $c1e0
+RT_SORT_S8 = $c1e3
+RT_SORT_U16 = $c1e6
+RT_SORT_S16 = $c1e9
+RT_SORT_U16_SPLIT = $c1ec
+RT_SORT_S16_SPLIT = $c1ef
+RT_SEARCH_U8 = $c1f8
+RT_SEARCH_S8 = $c1fb
+RT_SEARCH_U16 = $c1fe
+RT_SEARCH_S16 = $c201
+RT_SEARCH_U16_SPLIT = $c204
+RT_SEARCH_S16_SPLIT = $c207
+RT_RND_SEED = $c210
+RT_RND16 = $c213
+RT_RND_BELOW = $c216
