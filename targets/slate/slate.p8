@@ -117,6 +117,14 @@ slate {
     const ubyte FILE_OPEN = 0
     const ubyte FILE_SAVE = 1
 
+    ; what a window shows, for tk_default and tk_draw: entries of six words each, and
+    ; a word of 0 at the end (an array of words must be @nosplit for this)
+    ;     DRAW_BOX, x, y, width, height, colour
+    ;     DRAW_TEXT, x, y, colour, background, string
+    const uword DRAW_BOX = 1
+    const uword DRAW_TEXT = 2
+    const uword DRAW_DIRECT = $100      ; with DRAW_TEXT: the string is in the direct page
+
     ; low memory (memory)
     const ubyte MEMORY_GET = 0
     const ubyte MEMORY_GIVE = 1
@@ -518,6 +526,25 @@ slate {
         ; -- kind: FILE_OPEN or FILE_SAVE; EVENT_DIALOG follows, and tk_get(0, ...) has the path
         %asm {{
             ldx  #$c5
+            jmp  swi
+        }}
+    }
+
+    asmsub tk_default(uword code @AY, uword event @R0, uword shown @R1) -> bool @Pc, ubyte @A {
+        ; -- the usual answer to an event, for a window without controls: draws what
+        ;    "shown" lists (or nothing, with 0) for EVENT_REDRAW, moves the window for
+        ;    EVENT_OPEN, and does nothing for the others.  code: what poll() returned;
+        ;    event: its block.  System version 7 ("system = 7" in the block slateapp).
+        %asm {{
+            ldx  #$c6
+            jmp  swi
+        }}
+    }
+
+    asmsub tk_draw(uword window @AY, uword entry @R0) -> bool @Pc, ubyte @A {
+        ; -- draws one entry of such a list again, over what is there.  System version 7.
+        %asm {{
+            ldx  #$c7
             jmp  swi
         }}
     }
