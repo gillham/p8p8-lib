@@ -1,8 +1,9 @@
 ; Number conversions routines.
 ;
-; (p8p8, for Slate: the library's conv.p8 with a second way through most routines, by
-; the system's runtime library in ROM, for a program that says "runtime = 1" in its
-; block slateapp.  Everything else is the library's, unchanged.)
+; (p8p8, for Slate: the library's conv.p8, made by tools/conv816.py, with a second way
+; through most routines, by the system's runtime library in ROM, for a program that
+; says "runtime = 1" in its block slateapp; and str_l for 16-bit registers for one that
+; does not.  Everything else is the library's, unchanged.)
 
 conv {
 
@@ -486,6 +487,73 @@ sub  str_l  (long value) -> str  {
         rts
         .else
     }}
+    %asm {{
+        .if p8_native65816 != 0
+        ; (for 16-bit registers: p8p8's own; what follows is not assembled then)
+        ; the digit of each power of ten is how often it can be taken away
+        stz  P8ZP_SCRATCH_B1        ; where the next character goes
+        stz  P8ZP_SCRATCH_REG       ; not 0: a digit was written (zeros count from then on)
+        lda  value+3
+        bpl  +
+        lda  #'-'
+        sta  string_out
+        inc  P8ZP_SCRATCH_B1
+        rep  #$20
+        .al
+        lda  #0
+        sec
+        sbc  value
+        sta  value
+        lda  #0
+        sbc  value+2
+        sta  value+2
+        sep  #$20
+        .as
++       ldy  #0
+_power  ldx  #'0'
+        rep  #$20
+        .al
+_try    lda  value
+        cmp  _powers,y
+        lda  value+2
+        sbc  _powers+2,y
+        bcc  _taken
+        lda  value
+        sbc  _powers,y              ; (carry is set)
+        sta  value
+        lda  value+2
+        sbc  _powers+2,y
+        sta  value+2
+        inx
+        bra  _try
+_taken  sep  #$20
+        .as
+        cpx  #'0'
+        bne  _put
+        lda  P8ZP_SCRATCH_REG
+        beq  _next
+_put    txa
+        ldx  P8ZP_SCRATCH_B1
+        sta  string_out,x
+        inc  P8ZP_SCRATCH_B1
+        sta  P8ZP_SCRATCH_REG
+_next   iny
+        iny
+        iny
+        iny
+        cpy  #36
+        bne  _power
+        lda  value
+        ora  #'0'
+        ldx  P8ZP_SCRATCH_B1
+        sta  string_out,x
+        stz  string_out+1,x
+        lda  #<string_out
+        ldy  #>string_out
+        rts
+_powers .dword 1000000000, 100000000, 10000000, 1000000, 100000, 10000, 1000, 100, 10
+        .else
+    }}
 	; ---- convert the long value into decimal string form, without left padding 0s
         ; source: https://codebase64.net/doku.php?id=base:32_bit_hexadecimal_to_decimal_conversion
         ; NOTE: this is a pretty slow conversion, don't use for time critical displays!
@@ -560,6 +628,9 @@ skip    rol  value
         bpl  l4
         rts
         }}
+    %asm {{
+        .endif
+    }}
     %asm {{
         .endif
     }}

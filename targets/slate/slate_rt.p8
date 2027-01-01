@@ -27,6 +27,11 @@ rt {
     const uword OUT_WIDTH = $0100    ; filled with blanks in front; a longer number is not cut
     const uword OUT_ZEROS = $4000    ; with zeros instead, behind the sign
     const uword OUT_LONG = $8000    ; 32 bits: Y = high word. Otherwise Y does not count
+    const uword TIME_DATE = $0001    ; "2026-12-31", and a blank if the time follows
+    const uword TIME_HOURS = $0002    ; "09:30"
+    const uword F_TIME_SECONDS = $0004    ; with TIME_HOURS: "09:30:05"
+    const uword TIME_12 = $0008    ; with TIME_HOURS: "9:30 AM", "12:30 PM"
+    const uword TIME_COLUMN = $0010    ; with TIME_12: " 9:30 AM", so that all are equally long
 
     const uword VERSION = $c000    ; -> A = RT_DRAFT
     const uword HAS = $c003    ; A = $gs -> carry set if there is no such entry
@@ -120,6 +125,16 @@ rt {
     const uword RND_SEED = $c210    ; X = state, A, Y = seed, any 32 bits
     const uword RND16 = $c213    ; X = state -> A = next number, 0-65535
     const uword RND_BELOW = $c216    ; X = state, A = limit -> A = number from 0 to limit - 1; limit 0: 0
+    const uword CRC32 = $c228    ; A = address, Y = bytes, r0, r1 = checksum so far, 0 at first -> A, Y and r0, r1 = the new one, as zip, PNG and crc32 have it
+    const uword CRC16 = $c22b    ; A = address, Y = bytes, X = checksum so far -> A = the new one. Polynomial $1021, high bit first: start with 0 for XMODEM, $FFFF for "CCITT-FALSE"
+    const uword STR_HASH = $c22e    ; A = string -> A = a number for it, to find it in a table: start with 5381, then for each character * 33 and ^ the character, in 16 bits
+    const uword DATE_DAYS = $c240    ; r0-r2 = date -> A, Y = its number. Carry set: there is no such day
+    const uword DAYS_DATE = $c243    ; A, Y = number of a day -> r0-r2 = date. Carry set, r0-r2 as before: not in these years
+    const uword WEEKDAY = $c246    ; A, Y = number of a day in these years -> A = 1 (Monday) to 7 (Sunday)
+    const uword MONTH_DAYS = $c249    ; A = year, Y = month -> A = how many days it has. Carry set, A = 0: no such month
+    const uword TIME_SECONDS = $c24c    ; r0-r5 = date and time -> A, Y = seconds since 1970. Carry set: no such time, or not from 1970 to 7 February 2106, 6:28:15
+    const uword SECONDS_TIME = $c24f    ; A, Y = seconds since 1970 -> r0-r5 = date and time
+    const uword TIME_TEXT = $c252    ; r0-r5 = date and time, X = buffer, A = TIME_*, added -> A = length. Up to 23 bytes. Nothing is checked; numbers with too many digits become 99 or 9999
 
     ; Calls an entry (rt.entry: "call" is a builtin of the language).  What the library takes in A is the argument; X is cx16.r10, Y is
     ; cx16.r11, and r0-r7 are cx16.r0-r7.  Returns the carry and what the library left

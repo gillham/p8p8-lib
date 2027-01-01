@@ -121,14 +121,17 @@ rt_div_longs .proc
 
         .else
 
+; (math.asm's word multiplication, and math816.asm's for the rest: a program for Slate
+; stays in native mode)
 rt_multiply_words = multiply_words
-rt_divmod_uw_asm = divmod_uw_asm
-rt_divmod_w_asm = divmod_w_asm
-rt_multiply_longs = multiply_longs
-rt_div_longs = div_longs
+rt_divmod_uw_asm = n_divmod_uw_asm
+rt_divmod_w_asm = n_divmod_w_asm
+rt_multiply_longs = n_multiply_longs
+rt_div_longs = n_div_longs
 
         .endif
     }}
 
 	%asminclude "library:math.asm"
+	%asminclude "library:math816.asm"
 }
