@@ -29,7 +29,7 @@ rt {
     const uword OUT_LONG = $8000    ; 32 bits: Y = high word. Otherwise Y does not count
     const uword TIME_DATE = $0001    ; "2026-12-31", and a blank if the time follows
     const uword TIME_HOURS = $0002    ; "09:30"
-    const uword F_TIME_SECONDS = $0004    ; with TIME_HOURS: "09:30:05"
+    const uword TIME_WITH_SECONDS = $0004    ; with TIME_HOURS: "09:30:05"
     const uword TIME_12 = $0008    ; with TIME_HOURS: "9:30 AM", "12:30 PM"
     const uword TIME_COLUMN = $0010    ; with TIME_12: " 9:30 AM", so that all are equally long
 
