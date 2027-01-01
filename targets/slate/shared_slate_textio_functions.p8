@@ -12,6 +12,21 @@ txt {
     	;       a call to this subroutine with a string argument of just one char,
     	;       by just one call to cbm.CHROUT of that single char.
     	%asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (through the system's runtime library in ROM)
+            sta  P8ZP_SCRATCH_W1
+            sty  P8ZP_SCRATCH_W1+1
+            rep  #$30
+            .al
+            .xl
+            lda  P8ZP_SCRATCH_W1
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_STRING
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
     		sta  P8ZP_SCRATCH_W2
     		sty  P8ZP_SCRATCH_W2+1
     		ldy  #0
@@ -21,12 +36,35 @@ txt {
     		iny
     		bne  -
 +	    	rts
-    	}}
+            .endif
+            ; !notreached!
+        }}
     }
 
     asmsub  print_ubhex  (ubyte value @ A, bool prefix @ Pc) clobbers(A,X,Y)  {
         ; ---- print the ubyte in A in hex form (if Carry is set, a radix prefix '$' is printed as well)
         %asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (through the system's runtime library in ROM)
+            bcc  +
+            pha
+            lda  #'$'
+            jsr  cbm.CHROUT
+            pla
++
+            rep  #$30
+            .al
+            .xl
+            and  #$00ff
+            ldx  #16 + OUT_ZEROS + 2 * OUT_WIDTH
+            stx  $00
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_NUMBER
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
             bcc  +
             pha
             lda  #'$'
@@ -36,12 +74,35 @@ txt {
             jsr  cbm.CHROUT
             tya
             jmp  cbm.CHROUT
+            .endif
+            ; !notreached!
         }}
     }
 
     asmsub  print_ubbin  (ubyte value @ A, bool prefix @ Pc) clobbers(A,X,Y)  {
         ; ---- print the ubyte in A in binary form (if Carry is set, a radix prefix '%' is printed as well)
         %asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (through the system's runtime library in ROM)
+            bcc  +
+            pha
+            lda  #'%'
+            jsr  cbm.CHROUT
+            pla
++
+            rep  #$30
+            .al
+            .xl
+            and  #$00ff
+            ldx  #2 + OUT_ZEROS + 8 * OUT_WIDTH
+            stx  $00
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_NUMBER
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
             sta  P8ZP_SCRATCH_B1
             bcc  +
             lda  #'%'
@@ -55,18 +116,43 @@ txt {
             dey
             bne  -
             rts
+            .endif
+            ; !notreached!
         }}
     }
 
     asmsub  print_uwbin  (uword value @ AY, bool prefix @ Pc) clobbers(A,X,Y)  {
         ; ---- print the uword in A/Y in binary form (if Carry is set, a radix prefix '%' is printed as well)
         %asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (through the system's runtime library in ROM)
+            sta  P8ZP_SCRATCH_W1
+            sty  P8ZP_SCRATCH_W1+1
+            bcc  +
+            lda  #'%'
+            jsr  cbm.CHROUT
++
+            rep  #$30
+            .al
+            .xl
+            lda  P8ZP_SCRATCH_W1
+            ldx  #2 + OUT_ZEROS + 16 * OUT_WIDTH
+            stx  $00
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_NUMBER
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
             pha
             tya
             jsr  print_ubbin
             pla
             clc
             jmp  print_ubbin
+            .endif
+            ; !notreached!
         }}
     }
 
@@ -74,12 +160,35 @@ txt {
         ; ---- print the uword in A/Y in hexadecimal form (4 digits)
         ;      (if Carry is set, a radix prefix '$' is printed as well)
         %asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (through the system's runtime library in ROM)
+            sta  P8ZP_SCRATCH_W1
+            sty  P8ZP_SCRATCH_W1+1
+            bcc  +
+            lda  #'$'
+            jsr  cbm.CHROUT
++
+            rep  #$30
+            .al
+            .xl
+            lda  P8ZP_SCRATCH_W1
+            ldx  #16 + OUT_ZEROS + 4 * OUT_WIDTH
+            stx  $00
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_NUMBER
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
             pha
             tya
             jsr  print_ubhex
             pla
             clc
             jmp  print_ubhex
+            .endif
+            ; !notreached!
         }}
     }
 
@@ -92,6 +201,23 @@ txt {
     asmsub  print_uw0  (uword value @ AY) clobbers(A,X,Y)  {
         ; ---- print the uword in A/Y in decimal form, with left padding 0s (5 positions total)
         %asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (through the system's runtime library in ROM)
+            sta  P8ZP_SCRATCH_W1
+            sty  P8ZP_SCRATCH_W1+1
+            rep  #$30
+            .al
+            .xl
+            lda  P8ZP_SCRATCH_W1
+            ldx  #10 + OUT_ZEROS + 5 * OUT_WIDTH
+            stx  $00
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_NUMBER
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
             jsr  conv.internal_uword2decimal
             ldy  #0
 -           lda  conv.internal_uword2decimal.decTenThousands,y
@@ -100,12 +226,31 @@ txt {
             iny
             bne  -
 +           rts
+            .endif
+            ; !notreached!
         }}
     }
 
     asmsub  print_uw  (uword value @ AY) clobbers(A,X,Y)  {
         ; ---- print the uword in A/Y in decimal form, without left padding 0s
         %asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (through the system's runtime library in ROM)
+            sta  P8ZP_SCRATCH_W1
+            sty  P8ZP_SCRATCH_W1+1
+            rep  #$30
+            .al
+            .xl
+            lda  P8ZP_SCRATCH_W1
+            ldx  #10
+            stx  $00
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_NUMBER
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
             jsr  conv.internal_uword2decimal
             ldy  #0
 -           lda  conv.internal_uword2decimal.decTenThousands,y
@@ -121,12 +266,31 @@ _gotdigit   jsr  cbm.CHROUT
             rts
 _allzero    lda  #'0'
             jmp  cbm.CHROUT
+            .endif
+            ; !notreached!
         }}
     }
 
     asmsub  print_w  (word value @ AY) clobbers(A,X,Y)  {
         ; ---- print the (signed) word in A/Y in decimal form, without left padding 0's
         %asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (through the system's runtime library in ROM)
+            sta  P8ZP_SCRATCH_W1
+            sty  P8ZP_SCRATCH_W1+1
+            rep  #$30
+            .al
+            .xl
+            lda  P8ZP_SCRATCH_W1
+            ldx  #10 + OUT_SIGNED
+            stx  $00
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_NUMBER
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
             cpy  #0
             bpl  +
             pha
@@ -142,6 +306,8 @@ _allzero    lda  #'0'
             bcc  +
             iny
 +           jmp  print_uw
+            .endif
+            ; !notreached!
         }}
     }
 
@@ -269,6 +435,21 @@ _offsets    .byte  128, 0, 64, 32, 64, 192, 128, 128
     asmsub  print_ub0  (ubyte value @ A) clobbers(A,X,Y)  {
         ; ---- print the ubyte in A in decimal form, with left padding 0s (3 positions total)
         %asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (through the system's runtime library in ROM)
+            rep  #$30
+            .al
+            .xl
+            and  #$00ff
+            ldx  #10 + OUT_ZEROS + 3 * OUT_WIDTH
+            stx  $00
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_NUMBER
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
             jsr  conv.internal_ubyte2decimal
             pha
             tya
@@ -277,12 +458,29 @@ _offsets    .byte  128, 0, 64, 32, 64, 192, 128, 128
             jsr  cbm.CHROUT
             pla
             jmp  cbm.CHROUT
+            .endif
+            ; !notreached!
         }}
     }
 
     asmsub  print_ub  (ubyte value @ A) clobbers(A,X,Y)  {
         ; ---- print the ubyte in A in decimal form, without left padding 0s
         %asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (through the system's runtime library in ROM)
+            rep  #$30
+            .al
+            .xl
+            and  #$00ff
+            ldx  #10
+            stx  $00
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_NUMBER
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
             jsr  conv.internal_ubyte2decimal
 _print_byte_digits
             pha
@@ -299,12 +497,33 @@ _print_byte_digits
             jsr  cbm.CHROUT
 _ones       pla
             jmp  cbm.CHROUT
+            .endif
+            ; !notreached!
         }}
     }
 
     asmsub  print_b  (byte value @ A) clobbers(A,X,Y)  {
         ; ---- print the byte in A in decimal form, without left padding 0s
         %asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (through the system's runtime library in ROM)
+            rep  #$30
+            .al
+            .xl
+            and  #$00ff
+            cmp  #$0080
+            bcc  +
+            ora  #$ff00
++
+            ldx  #10 + OUT_SIGNED
+            stx  $00
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_NUMBER
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
             pha
             cmp  #0
             bpl  +
@@ -313,6 +532,8 @@ _ones       pla
 +		    pla
             jsr  conv.internal_byte2decimal
             jmp  print_ub._print_byte_digits
+            .endif
+            ; !notreached!
         }}
     }
 

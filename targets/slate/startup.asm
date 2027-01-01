@@ -15,6 +15,8 @@
 ;       path = 1                ; its argument is a file: it is given the full path
 ;       icon = 7                ; 1 + an ICON_ number of the system's, 0 for none
 ;       system = 5              ; the system version it needs (1 unless it says so)
+;       runtime = 1             ; print and calculate through the runtime library in the
+;                               ; system's ROM (a draft of Slate's: see docs/SLATE.md)
 ;           }}
 ;       }
 
@@ -25,6 +27,9 @@
 p8b_slateapp .block
         .bend
         .endweak
+        .weak
+p8_slate_runtime = 0
+        .endweak
         .namespace p8b_slateapp
         .weak
 title = "Prog8"
@@ -32,12 +37,14 @@ gui = 0
 path = 0
 icon = 0
 system = 1
+runtime = p8_slate_runtime      ; (0, or what "p8c -D p8_slate_runtime=1" says: for trying programs as they are)
         .endweak
         .endnamespace
 
         .cerror len(p8b_slateapp.title) > 11, "the title in the block slateapp is longer than 11 characters"
         .text "SHALE816"
-        .word p8_overlay_count != 0 && p8b_slateapp.system < 5 ? 5 : p8b_slateapp.system      ; the system version the program needs (several banks: 5, for the low memory)
+p8_slate_needs = p8b_slateapp.runtime != 0 ? 6 : (p8_overlay_count != 0 ? 5 : 1)     ; (the runtime library: 6; several banks: 5, for the low memory)
+        .word p8b_slateapp.system < p8_slate_needs ? p8_slate_needs : p8b_slateapp.system      ; the system version the program needs
         .word (p8b_slateapp.gui != 0 ? 1 : 0) | (p8b_slateapp.path != 0 ? 2 : 0)
         .word 1                         ; RAM banks
         .word 0, 0                      ; the file's size and the checksum: p8c fills them in
@@ -155,10 +162,6 @@ _sorry_end
         .fill prog8_program_start + $100 - *, 0
         .endif
 
-; R0-R15 (cx16.r0 ...): the direct page belongs to the task and is not at a fixed
-; address, so they are here, where the library's code can index them.
-        .fill 32, 0
-
 p8_slate_entry
         .al
         .xl
@@ -168,6 +171,25 @@ p8_slate_entry
         sta  p8_slate_arguments
         tsc
         sta  p8_slate_stack
+        .if p8b_slateapp.runtime != 0
+        ; the library in this ROM must be the draft the program was built for
+        jsr  RT_VERSION
+        cmp  #RT_DRAFT
+        beq  +
+        lda  #_other
+        sta  $00
+        lda  #_other_end - _other
+        sta  $02
+        lda  #1
+        ldx  #$0d                       ; WRITE
+        cop  #0
+        lda  #20                        ; E_VERSION
+        ldx  #$01                       ; EXIT
+        cop  #0
+_other  .text "the ROM has another runtime library", 10
+_other_end
++
+        .endif
         sep  #$30
         .as
         .xs

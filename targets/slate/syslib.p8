@@ -14,6 +14,21 @@ cbm {
     ; input is read, and when the program ends (txt.flush() for any other moment).
     asmsub CHROUT(ubyte character @ A) {
         %asm {{
+            .if p8b_slateapp.runtime != 0
+            ; (the runtime library's output block collects them; its entry keeps A and Y)
+            phx
+            rep  #$30
+            .al
+            .xl
+            and  #$00ff
+            ldx  #p8_sys_startup.out_block
+            jsr  RT_OUT_CHAR            ; (keeps Y)
+            sep  #$30
+            .as
+            .xs
+            plx
+            rts
+            .else
             phx
             ldx  p8_sys_startup.out_length
             sta  p8_sys_startup.out_buffer,x
@@ -30,6 +45,8 @@ cbm {
             pla
 _done       plx
             rts
+            .endif
+            ; !notreached!
         }}
     }
 
@@ -503,8 +520,28 @@ in_byte     .word ?
 at_end      .byte ?             ; the input has ended
             .send BSS
 
+            .if p8b_slateapp.runtime != 0
+            ; (not among the variables that the program's start clears: the block is
+            ; set up before that)
+            .section BSS_NOCLEAR
+out_block   .fill 10                ; the runtime library's output block for handle 1
+            .send BSS_NOCLEAR
+            .endif
+
 ; Writes what is waiting to handle 1.  Keeps nothing.
-flush       lda  out_length
+flush
+            .if p8b_slateapp.runtime != 0
+            rep  #$30
+            .al
+            .xl
+            ldx  #out_block
+            jsr  RT_OUT_FLUSH
+            sep  #$30
+            .as
+            .xs
+            rts
+            .else
+            lda  out_length
             beq  +
             rep  #$30
             .al
@@ -521,6 +558,7 @@ flush       lda  out_length
             .as
             .xs
 +           rts
+            .endif
 
 ; A = the next byte of handle 0, waiting for it; 13 for a line feed, and 13 with
 ; at_end set at its end.
@@ -556,6 +594,23 @@ _ended      lda  #13
         ; The system has set everything up; memory the file does not fill is zero.
         %asm {{
             cld
+            .if p8b_slateapp.runtime != 0
+            ; the output block: handle 1, the buffer, written at the end of every line
+            rep  #$30
+            .al
+            .xl
+            lda  #OUT_SIZE
+            sta  $00
+            lda  #OUT_LINES
+            sta  $02
+            ldx  #out_block
+            ldy  #out_buffer
+            lda  #1
+            jsr  RT_OUT_INIT
+            sep  #$30
+            .as
+            .xs
+            .endif
             rts
         }}
     }

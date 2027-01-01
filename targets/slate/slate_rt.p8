@@ -1,5 +1,5 @@
 ; The entries of Slate's runtime library in ROM: -target slate.  MADE BY tools/slatert.py
-; from Slate's include/runtime.inc (draft $8002); do not change it by hand.
+; from Slate's include/runtime.inc (draft $8003); do not change it by hand.
 ;
 ; The library is a ROM bank that the system has selected when a program starts.  An
 ; entry is called with 16-bit registers; rt.entry does that for a Prog8 program:
@@ -11,7 +11,7 @@ rt {
     %option no_symbol_prefixing, ignore_unused
 
     const uword BANK = $0010    ; its ROM bank
-    const uword DRAFT = $8002    ; the draft this file describes; the top bit goes when it is none
+    const uword DRAFT = $8003    ; the draft this file describes; the top bit goes when it is none
     const uword UPPER = $8000    ; A-Z instead of a-z
     const uword OUT_HANDLE = $0000    ; where it is written to, or OUT_NONE: the text stays in the
     const uword OUT_BUFFER = $0002    ; address of the buffer
@@ -21,6 +21,12 @@ rt {
     const uword OUT_LENGTH = $000a
     const uword OUT_NONE = $ffff
     const uword OUT_LINES = $0001
+    const uword OUT_BASE = $003f
+    const uword OUT_SIGNED = $0040    ; "-" in front if it is negative, in any base
+    const uword OUT_UPPER = $0080    ; A-Z instead of a-z
+    const uword OUT_WIDTH = $0100    ; filled with blanks in front; a longer number is not cut
+    const uword OUT_ZEROS = $4000    ; with zeros instead, behind the sign
+    const uword OUT_LONG = $8000    ; 32 bits: Y = high word. Otherwise Y does not count
 
     const uword VERSION = $c000    ; -> A = RT_DRAFT
     const uword HAS = $c003    ; A = $gs -> carry set if there is no such entry
@@ -93,11 +99,12 @@ rt {
     const uword LINE_BREAK = $c1bc    ; A = string, Y = width -> A = length of its first line, broken at a blank or line feed and without blanks at its end, Y = index where the next begins; carry set: there is none
     const uword PRINT = $c1bf    ; A = string, written to handle 1 at once. Flush a block for handle 1 before
     const uword OUT_INIT = $c1c2    ; X = block, A = handle, Y = buffer, r0 = its size, r1 = flags
-    const uword OUT_CHAR = $c1c5    ; A = character, X = block. Keeps X and Y, unlike all others
+    const uword OUT_CHAR = $c1c5    ; A = character, X = block. Keeps X and Y, unlike all others, and A if carry is clear
     const uword OUT_STRING = $c1c8    ; A = string, X = block
     const uword OUT_BYTES = $c1cb    ; A = address, Y = how many, X = block
     const uword OUT_FLUSH = $c1ce    ; X = block: write what is in it. Without a handle: nothing happens
     const uword OUT_FORMAT = $c1d1    ; A = template, X = block, Y = address of its arguments
+    const uword OUT_NUMBER = $c1d4    ; A = number, X = block, r0 = how: its base, 2-36, + OUT_WIDTH * the least width, 0-63, + any of the others. Carry set, A = E_ARG: not such a base
 
     ; Calls an entry (rt.entry: "call" is a builtin of the language).  What the library takes in A is the argument; X is cx16.r10, Y is
     ; cx16.r11, and r0-r7 are cx16.r0-r7.  Returns the carry and what the library left
