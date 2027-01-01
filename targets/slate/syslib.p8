@@ -301,163 +301,165 @@ _done       sep  #$30
 
 cx16 {
 ; the sixteen virtual 16-bit registers in both normal unsigned mode and signed mode (s)
-    &uword r0  = $a028
-    &uword r1  = $a02a
-    &uword r2  = $a02c
-    &uword r3  = $a02e
-    &uword r4  = $a030
-    &uword r5  = $a032
-    &uword r6  = $a034
-    &uword r7  = $a036
-    &uword r8  = $a038
-    &uword r9  = $a03a
-    &uword r10 = $a03c
-    &uword r11 = $a03e
-    &uword r12 = $a040
-    &uword r13 = $a042
-    &uword r14 = $a044
-    &uword r15 = $a046
+    &uword r0  = $0028
+    &uword r1  = $002a
+    &uword r2  = $002c
+    &uword r3  = $002e
+    &uword r4  = $0030
+    &uword r5  = $0032
+    &uword r6  = $0034
+    &uword r7  = $0036
+    &uword r8  = $0038
+    &uword r9  = $003a
+    &uword r10 = $003c
+    &uword r11 = $003e
+    &uword r12 = $0040
+    &uword r13 = $0042
+    &uword r14 = $0044
+    &uword r15 = $0046
 
     ; signed word versions
-    &word r0s  = $a028
-    &word r1s  = $a02a
-    &word r2s  = $a02c
-    &word r3s  = $a02e
-    &word r4s  = $a030
-    &word r5s  = $a032
-    &word r6s  = $a034
-    &word r7s  = $a036
-    &word r8s  = $a038
-    &word r9s  = $a03a
-    &word r10s = $a03c
-    &word r11s = $a03e
-    &word r12s = $a040
-    &word r13s = $a042
-    &word r14s = $a044
-    &word r15s = $a046
+    &word r0s  = $0028
+    &word r1s  = $002a
+    &word r2s  = $002c
+    &word r3s  = $002e
+    &word r4s  = $0030
+    &word r5s  = $0032
+    &word r6s  = $0034
+    &word r7s  = $0036
+    &word r8s  = $0038
+    &word r9s  = $003a
+    &word r10s = $003c
+    &word r11s = $003e
+    &word r12s = $0040
+    &word r13s = $0042
+    &word r14s = $0044
+    &word r15s = $0046
 
     ; signed long versions
-    &long r0r1sl = $a028
-    &long r2r3sl = $a02c
-    &long r4r5sl = $a030
-    &long r6r7sl = $a034
-    &long r8r9sl = $a038
-    &long r10r11sl = $a03c
-    &long r12r13sl = $a040
-    &long r14r15sl = $a044
+    &long r0r1sl = $0028
+    &long r2r3sl = $002c
+    &long r4r5sl = $0030
+    &long r6r7sl = $0034
+    &long r8r9sl = $0038
+    &long r10r11sl = $003c
+    &long r12r13sl = $0040
+    &long r14r15sl = $0044
 
     ; ubyte versions (low and high bytes)
-    &ubyte r0L  = $a028
-    &ubyte r1L  = $a02a
-    &ubyte r2L  = $a02c
-    &ubyte r3L  = $a02e
-    &ubyte r4L  = $a030
-    &ubyte r5L  = $a032
-    &ubyte r6L  = $a034
-    &ubyte r7L  = $a036
-    &ubyte r8L  = $a038
-    &ubyte r9L  = $a03a
-    &ubyte r10L = $a03c
-    &ubyte r11L = $a03e
-    &ubyte r12L = $a040
-    &ubyte r13L = $a042
-    &ubyte r14L = $a044
-    &ubyte r15L = $a046
+    &ubyte r0L  = $0028
+    &ubyte r1L  = $002a
+    &ubyte r2L  = $002c
+    &ubyte r3L  = $002e
+    &ubyte r4L  = $0030
+    &ubyte r5L  = $0032
+    &ubyte r6L  = $0034
+    &ubyte r7L  = $0036
+    &ubyte r8L  = $0038
+    &ubyte r9L  = $003a
+    &ubyte r10L = $003c
+    &ubyte r11L = $003e
+    &ubyte r12L = $0040
+    &ubyte r13L = $0042
+    &ubyte r14L = $0044
+    &ubyte r15L = $0046
 
-    &ubyte r0H  = $a029
-    &ubyte r1H  = $a02b
-    &ubyte r2H  = $a02d
-    &ubyte r3H  = $a02f
-    &ubyte r4H  = $a031
-    &ubyte r5H  = $a033
-    &ubyte r6H  = $a035
-    &ubyte r7H  = $a037
-    &ubyte r8H  = $a039
-    &ubyte r9H  = $a03b
-    &ubyte r10H = $a03d
-    &ubyte r11H = $a03f
-    &ubyte r12H = $a041
-    &ubyte r13H = $a043
-    &ubyte r14H = $a045
-    &ubyte r15H = $a047
+    &ubyte r0H  = $0029
+    &ubyte r1H  = $002b
+    &ubyte r2H  = $002d
+    &ubyte r3H  = $002f
+    &ubyte r4H  = $0031
+    &ubyte r5H  = $0033
+    &ubyte r6H  = $0035
+    &ubyte r7H  = $0037
+    &ubyte r8H  = $0039
+    &ubyte r9H  = $003b
+    &ubyte r10H = $003d
+    &ubyte r11H = $003f
+    &ubyte r12H = $0041
+    &ubyte r13H = $0043
+    &ubyte r14H = $0045
+    &ubyte r15H = $0047
 
     ; signed byte versions (low and high bytes)
-    &byte r0sL  = $a028
-    &byte r1sL  = $a02a
-    &byte r2sL  = $a02c
-    &byte r3sL  = $a02e
-    &byte r4sL  = $a030
-    &byte r5sL  = $a032
-    &byte r6sL  = $a034
-    &byte r7sL  = $a036
-    &byte r8sL  = $a038
-    &byte r9sL  = $a03a
-    &byte r10sL = $a03c
-    &byte r11sL = $a03e
-    &byte r12sL = $a040
-    &byte r13sL = $a042
-    &byte r14sL = $a044
-    &byte r15sL = $a046
+    &byte r0sL  = $0028
+    &byte r1sL  = $002a
+    &byte r2sL  = $002c
+    &byte r3sL  = $002e
+    &byte r4sL  = $0030
+    &byte r5sL  = $0032
+    &byte r6sL  = $0034
+    &byte r7sL  = $0036
+    &byte r8sL  = $0038
+    &byte r9sL  = $003a
+    &byte r10sL = $003c
+    &byte r11sL = $003e
+    &byte r12sL = $0040
+    &byte r13sL = $0042
+    &byte r14sL = $0044
+    &byte r15sL = $0046
 
-    &byte r0sH  = $a029
-    &byte r1sH  = $a02b
-    &byte r2sH  = $a02d
-    &byte r3sH  = $a02f
-    &byte r4sH  = $a031
-    &byte r5sH  = $a033
-    &byte r6sH  = $a035
-    &byte r7sH  = $a037
-    &byte r8sH  = $a039
-    &byte r9sH  = $a03b
-    &byte r10sH = $a03d
-    &byte r11sH = $a03f
-    &byte r12sH = $a041
-    &byte r13sH = $a043
-    &byte r14sH = $a045
-    &byte r15sH = $a047
+    &byte r0sH  = $0029
+    &byte r1sH  = $002b
+    &byte r2sH  = $002d
+    &byte r3sH  = $002f
+    &byte r4sH  = $0031
+    &byte r5sH  = $0033
+    &byte r6sH  = $0035
+    &byte r7sH  = $0037
+    &byte r8sH  = $0039
+    &byte r9sH  = $003b
+    &byte r10sH = $003d
+    &byte r11sH = $003f
+    &byte r12sH = $0041
+    &byte r13sH = $0043
+    &byte r14sH = $0045
+    &byte r15sH = $0047
 
     ; boolean versions
-    &bool r0bL  = $a028
-    &bool r1bL  = $a02a
-    &bool r2bL  = $a02c
-    &bool r3bL  = $a02e
-    &bool r4bL  = $a030
-    &bool r5bL  = $a032
-    &bool r6bL  = $a034
-    &bool r7bL  = $a036
-    &bool r8bL  = $a038
-    &bool r9bL  = $a03a
-    &bool r10bL = $a03c
-    &bool r11bL = $a03e
-    &bool r12bL = $a040
-    &bool r13bL = $a042
-    &bool r14bL = $a044
-    &bool r15bL = $a046
+    &bool r0bL  = $0028
+    &bool r1bL  = $002a
+    &bool r2bL  = $002c
+    &bool r3bL  = $002e
+    &bool r4bL  = $0030
+    &bool r5bL  = $0032
+    &bool r6bL  = $0034
+    &bool r7bL  = $0036
+    &bool r8bL  = $0038
+    &bool r9bL  = $003a
+    &bool r10bL = $003c
+    &bool r11bL = $003e
+    &bool r12bL = $0040
+    &bool r13bL = $0042
+    &bool r14bL = $0044
+    &bool r15bL = $0046
 
-    &bool r0bH  = $a029
-    &bool r1bH  = $a02b
-    &bool r2bH  = $a02d
-    &bool r3bH  = $a02f
-    &bool r4bH  = $a031
-    &bool r5bH  = $a033
-    &bool r6bH  = $a035
-    &bool r7bH  = $a037
-    &bool r8bH  = $a039
-    &bool r9bH  = $a03b
-    &bool r10bH = $a03d
-    &bool r11bH = $a03f
-    &bool r12bH = $a041
-    &bool r13bH = $a043
-    &bool r14bH = $a045
-    &bool r15bH = $a047
+    &bool r0bH  = $0029
+    &bool r1bH  = $002b
+    &bool r2bH  = $002d
+    &bool r3bH  = $002f
+    &bool r4bH  = $0031
+    &bool r5bH  = $0033
+    &bool r6bH  = $0035
+    &bool r7bH  = $0037
+    &bool r8bH  = $0039
+    &bool r9bH  = $003b
+    &bool r10bH = $003d
+    &bool r11bH = $003f
+    &bool r12bH = $0041
+    &bool r13bH = $0043
+    &bool r14bH = $0045
+    &bool r15bH = $0047
 
     asmsub save_virtual_registers() clobbers(A,Y) {
         %asm {{
-            ldy  #31
-    -       lda  cx16.r0,y
-            sta  _cx16_vreg_storage,y
-            dey
+            phx
+            ldx  #31
+    -       lda  cx16.r0,x
+            sta  _cx16_vreg_storage,x
+            dex
             bpl  -
+            plx
             rts
 
             .section BSS
@@ -471,11 +473,13 @@ cx16 {
 
     asmsub restore_virtual_registers() clobbers(A,Y) {
         %asm {{
-            ldy  #31
-    -       lda  save_virtual_registers._cx16_vreg_storage,y
-            sta  cx16.r0,y
-            dey
+            phx
+            ldx  #31
+    -       lda  save_virtual_registers._cx16_vreg_storage,x
+            sta  cx16.r0,x
+            dex
             bpl  -
+            plx
             rts
         }}
     }

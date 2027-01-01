@@ -37,7 +37,7 @@ system = 1
 
         .cerror len(p8b_slateapp.title) > 11, "the title in the block slateapp is longer than 11 characters"
         .text "SHALE816"
-        .word p8b_slateapp.system       ; the system version the program needs
+        .word p8_overlay_count != 0 && p8b_slateapp.system < 5 ? 5 : p8b_slateapp.system      ; the system version the program needs (several banks: 5, for the low memory)
         .word (p8b_slateapp.gui != 0 ? 1 : 0) | (p8b_slateapp.path != 0 ? 2 : 0)
         .word 1                         ; RAM banks
         .word 0, 0                      ; the file's size and the checksum: p8c fills them in
@@ -49,6 +49,112 @@ system = 1
         .fill 4, 0
         .cerror * != prog8_program_start + 40, "the header is not 40 bytes"
 
+        .if p8_overlay_count != 0
+; A program of several banks (overlay_banks.asm): the system fills in the RAM bank
+; of each of the program's banks here, in every one of them; and p8c the address of
+; this bank's list of places to adjust.
+p8_slate_banktable .fill 32, 0
+p8_slate_list      .word 0
+
+; p8_slate_prepare is called first of all, in native mode with 16-bit registers, and
+; keeps A.  It
+;   - asks the system for the low memory of the variables (p8_low_base ... p8_low_end
+;     as the program was assembled; the system says where it really is, a whole page);
+;   - goes through the program's banks and adds the difference, in pages, to every
+;     byte that this bank's list names (the word at p8_slate_list: a byte for each
+;     place, how far it is from the one before; 255: go on 254 bytes; 0: the end).
+;     The code here runs in the bank it is adjusting, in that bank's copy of itself;
+;   - copies the values of the variables that have one to the low memory, which the
+;     system gave all zero.
+; Until it is done, nothing may use a variable; it uses none itself, only cells of
+; the direct page ($4a-$4f).
+p8_slate_prepare .proc
+        .al
+        .xl
+        pha
+        lda  #p8_low_end - p8_low_base
+        ldy  #0                         ; MEMORY_GET
+        ldx  #$1c
+        cop  #0
+        bcc  _got
+        lda  #_sorry
+        sta  $00
+        lda  #_sorry_end - _sorry
+        sta  $02
+        lda  #1
+        ldx  #$0d                       ; WRITE
+        cop  #0
+        lda  #11                        ; E_MEMORY
+        ldx  #$01                       ; EXIT
+        cop  #0
+_got    sta  $4a                        ; where it is
+        sec
+        sbc  #p8_low_base               ; (the list has this operand too: it is adjusted like the rest, after its use)
+        xba                             ; both are whole pages: the difference in pages
+        sep  #$20
+        .as
+        sta  $4c
+        stz  $4f
+        ldx  #0
+_bank   lda  p8_slate_banktable,x
+        sta  @w $0000                   ; this bank; and on in its copy of this code
+        phx
+        ldx  p8_slate_list
+        beq  _done
+        ldy  #prog8_program_start - 1
+_next   lda  @w 0,x
+        beq  _done
+        inx
+        cmp  #255
+        bne  _place
+        rep  #$20
+        .al
+        tya
+        clc
+        adc  #254
+        tay
+        sep  #$20
+        .as
+        bra  _next
+_place  sta  $4e
+        rep  #$20
+        .al
+        tya
+        clc
+        adc  $4e
+        tay
+        sep  #$20
+        .as
+        lda  @w 0,y
+        clc
+        adc  $4c
+        sta  @w 0,y
+        bra  _next
+_done   plx
+        inx
+        cpx  prog8_program_start + 12   ; the header's number of banks
+        bcc  _bank
+        lda  p8_slate_banktable
+        sta  @w $0000                   ; the first bank again
+        rep  #$20
+        .al
+        lda  #p8_low_data_end - p8_low_base
+        beq  +
+        dec  a
+        ldx  #p8_low_image
+        ldy  $4a
+        mvn  #0, #0
++       pla
+        rts
+_sorry  .text "not enough low memory", 10
+_sorry_end
+        .pend
+
+; (the system wants the entry of a program of several banks behind the first page)
+        .cerror * > prog8_program_start + $100, "the start code is larger than the bank's first page"
+        .fill prog8_program_start + $100 - *, 0
+        .endif
+
 ; R0-R15 (cx16.r0 ...): the direct page belongs to the task and is not at a fixed
 ; address, so they are here, where the library's code can index them.
         .fill 32, 0
@@ -56,6 +162,9 @@ system = 1
 p8_slate_entry
         .al
         .xl
+        .if p8_overlay_count != 0
+        jsr  p8_slate_prepare           ; (keeps A)
+        .endif
         sta  p8_slate_arguments
         tsc
         sta  p8_slate_stack
@@ -67,8 +176,11 @@ p8_slate_entry
         jsr  p8b_main.p8s_start
         jmp  p8_sys_startup.cleanup_at_exit
 
-p8_slate_arguments .word 0              ; the address of the argument string
-p8_slate_stack     .word 0              ; the stack pointer at the start
+; (among the variables that the program's own start code does not clear)
+        .section BSS_NOCLEAR
+p8_slate_arguments .word ?              ; the address of the argument string
+p8_slate_stack     .word ?              ; the stack pointer at the start
+        .send BSS_NOCLEAR
 
 ; A jump through the pointer in P8ZP_SCRATCH_W1.  "jmp (P8ZP_SCRATCH_W1)" would read
 ; the address from page 0 of memory, which is not this task's direct page.  Keeps the
