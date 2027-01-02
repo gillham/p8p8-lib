@@ -41,9 +41,21 @@ runtime = p8_slate_runtime      ; (0, or what "p8c -D p8_slate_runtime=1" says: 
         .endweak
         .endnamespace
 
+; (a module of the library that needs a later system says so: xmem, the far memory)
+        .weak
+p8b_xmem .block
+        .bend
+        .endweak
+        .namespace p8b_xmem
+        .weak
+needs_system = 1
+        .endweak
+        .endnamespace
+
         .cerror len(p8b_slateapp.title) > 11, "the title in the block slateapp is longer than 11 characters"
         .text "SHALE816"
-p8_slate_needs = p8b_slateapp.runtime != 0 ? 6 : (p8_overlay_count != 0 ? 5 : 1)     ; (the runtime library: 6; several banks: 5, for the low memory)
+p8_slate_needs_own = p8b_slateapp.runtime != 0 ? 6 : (p8_overlay_count != 0 ? 5 : 1) ; (the runtime library: 6; several banks: 5, for the low memory)
+p8_slate_needs = p8b_xmem.needs_system > p8_slate_needs_own ? p8b_xmem.needs_system : p8_slate_needs_own
         .word p8b_slateapp.system < p8_slate_needs ? p8_slate_needs : p8b_slateapp.system      ; the system version the program needs
         .word (p8b_slateapp.gui != 0 ? 1 : 0) | (p8b_slateapp.path != 0 ? 2 : 0)
         .word 1                         ; RAM banks
@@ -57,9 +69,10 @@ p8_slate_needs = p8b_slateapp.runtime != 0 ? 6 : (p8_overlay_count != 0 ? 5 : 1)
         .cerror * != prog8_program_start + 40, "the header is not 40 bytes"
 
         .if p8_overlay_count != 0
-; A program of several banks (overlay_banks.asm): the system fills in the RAM bank
-; of each of the program's banks here, in every one of them; and p8c the address of
-; this bank's list of places to adjust.
+; A program of several banks: the system fills in the RAM bank of each of the
+; program's banks here, in every one of them; and p8c the address of the bank's list
+; of places to adjust (the first bank: the main program's, which is the same in every
+; bank, and behind it the list of its values; the others: the overlay's).
 p8_slate_banktable .fill 32, 0
 p8_slate_list      .word 0
 
@@ -68,13 +81,14 @@ p8_slate_list      .word 0
 ;   - asks the system for the low memory of the variables (p8_low_base ... p8_low_end
 ;     as the program was assembled; the system says where it really is, a whole page);
 ;   - goes through the program's banks and adds the difference, in pages, to every
-;     byte that this bank's list names (the word at p8_slate_list: a byte for each
-;     place, how far it is from the one before; 255: go on 254 bytes; 0: the end).
-;     The code here runs in the bank it is adjusting, in that bank's copy of itself;
+;     byte that a list names (a byte for each place, how far it is from the one before;
+;     255: go on 254 bytes; 0: the end): in every bank the main program's places, from
+;     the first bank's list, and then the overlay's from the bank's own.  The code here
+;     runs in whichever bank is chosen, in that bank's copy of itself;
 ;   - copies the values of the variables that have one to the low memory, which the
-;     system gave all zero.
+;     system gave all zero.  They are in the first bank only, behind the main program.
 ; Until it is done, nothing may use a variable; it uses none itself, only cells of
-; the direct page ($4a-$4f).
+; the direct page ($48-$4f).
 p8_slate_prepare .proc
         .al
         .xl
@@ -104,39 +118,23 @@ _got    sta  $4a                        ; where it is
         stz  $4f
         ldx  #0
 _bank   lda  p8_slate_banktable,x
-        sta  @w $0000                   ; this bank; and on in its copy of this code
+        sta  $48                        ; the bank to adjust
         phx
+        lda  p8_slate_banktable
+        sta  $49                        ; the bank of the list: the first
+        sta  @w $0000
+        ldx  p8_slate_list
+        ldy  #prog8_program_start - 1
+        jsr  p8_slate_apply
+        lda  1,s
+        beq  +                          ; (the first bank: the list of its values follows the main program's)
+        lda  $48
+        sta  $49
+        sta  @w $0000
         ldx  p8_slate_list
         beq  _done
-        ldy  #prog8_program_start - 1
-_next   lda  @w 0,x
-        beq  _done
-        inx
-        cmp  #255
-        bne  _place
-        rep  #$20
-        .al
-        tya
-        clc
-        adc  #254
-        tay
-        sep  #$20
-        .as
-        bra  _next
-_place  sta  $4e
-        rep  #$20
-        .al
-        tya
-        clc
-        adc  $4e
-        tay
-        sep  #$20
-        .as
-        lda  @w 0,y
-        clc
-        adc  $4c
-        sta  @w 0,y
-        bra  _next
++       ldy  #p8_slate_window - 1
+        jsr  p8_slate_apply
 _done   plx
         inx
         cpx  prog8_program_start + 12   ; the header's number of banks
@@ -153,6 +151,7 @@ _done   plx
         mvn  #0, #0
 +       pla
         rts
+
 _sorry  .text "not enough low memory", 10
 _sorry_end
         .pend
@@ -160,6 +159,48 @@ _sorry_end
 ; (the system wants the entry of a program of several banks behind the first page)
         .cerror * > prog8_program_start + $100, "the start code is larger than the bank's first page"
         .fill prog8_program_start + $100 - *, 0
+
+; (the part of p8_slate_prepare that the first page has no room for)
+; the list at X, in bank $49, for the places from Y + 1 on in bank $48
+p8_slate_apply .proc
+        .as
+        .xl
+        lda  $49
+        sta  @w $0000
+        lda  @w 0,x
+        inx
+        pha
+        lda  $48
+        sta  @w $0000
+        pla
+        beq  _end
+        cmp  #255
+        bne  _place
+        rep  #$20
+        .al
+        tya
+        clc
+        adc  #254
+        tay
+        sep  #$20
+        .as
+        bra  p8_slate_apply
+_place  sta  $4e
+        rep  #$20
+        .al
+        tya
+        clc
+        adc  $4e
+        tay
+        sep  #$20
+        .as
+        lda  @w 0,y
+        clc
+        adc  $4c
+        sta  @w 0,y
+        bra  p8_slate_apply
+_end    rts
+        .pend
         .endif
 
 p8_slate_entry

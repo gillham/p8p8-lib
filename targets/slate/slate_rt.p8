@@ -13,6 +13,9 @@ rt {
     const uword BANK = $0010    ; its ROM bank
     const uword DRAFT = $8004    ; the draft this file describes; the top bit goes when it is none
     const uword UPPER = $8000    ; A-Z instead of a-z
+    const uword FAR_BANKS = $0000    ; words of an area: how many banks it has
+    const uword FAR_MAX = $0002
+    const uword FAR_LIST = $0004    ; the banks' numbers, a byte each
     const uword OUT_HANDLE = $0000    ; where it is written to, or OUT_NONE: the text stays in the
     const uword OUT_BUFFER = $0002    ; address of the buffer
     const uword OUT_SIZE = $0004    ; its size, 1 or more
@@ -77,6 +80,12 @@ rt {
     const uword MEM_FIND = $c0fc    ; A = area, X = bytes, Y = byte -> A = its index; carry set, A = bytes: not there
     const uword MEM_SWAP = $c0ff    ; A, X = areas, Y = bytes. They must not overlap
     const uword MEM_REVERSE = $c102    ; A = area, Y = bytes
+    const uword FAR_INIT = $c108    ; X = area, A = most banks, 1-255. It is empty then
+    const uword FAR_RESIZE = $c10b    ; X = area, A, Y = bytes, 0 to give all back. What it had stays; what is new may contain anything. Carry set, A = E_MEMORY: no room, as before. Calls the system
+    const uword FAR_GET = $c10e    ; X = area, A, Y = offset, r0 = to, r1 = bytes. Fastest when "to" is in low RAM
+    const uword FAR_PUT = $c111    ; X = area, A, Y = offset, r0 = from, r1 = bytes
+    const uword FAR_FILL = $c114    ; X = area, A, Y = offset, r0 = byte, r1, r2 = bytes
+    const uword FAR_MOVE = $c117    ; X = area, A, Y = offset, r0, r1 = offset to copy to, r2, r3 = bytes, r4 = the area that is in, or 0 for the same. They may overlap
     const uword STR_LENGTH = $c120    ; A = string -> A = length
     const uword STR_COPY = $c123    ; A = from, X = to -> A = length
     const uword STR_COPY_MAX = $c126    ; Y = most characters; writes Y + 1 bytes at most -> A = length; carry set if it was cut
